@@ -1,3 +1,5 @@
 crewai[litellm]==1.15.54
 ddgs==9.16.1
 python-dotenv==1.2.2
+pydantic==2.14.4
+PyYAML==6.0.5
