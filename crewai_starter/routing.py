@@ -8,7 +8,7 @@ from typing import Literal
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict
 from .chunking import Profile, Strategy, PROFILES
-from .settings import ConfigurationError, Settings
+from .settings import ConfigurationError, Settings, build_llm
 
 ProfileSelector = Profile | Literal["auto"]
 
@@ -78,9 +78,9 @@ def build_router_crew():
     """The classifier receives only the question; no corpus, memory, tools or paths."""
     os.environ.setdefault("OTEL_SDK_DISABLED", "true")
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    from crewai import Agent, Crew, LLM, Process, Task
+    from crewai import Agent, Crew, Process, Task
     settings = Settings.from_env()
-    llm = LLM(model=f"groq/{settings.model}", api_key=settings.api_key, temperature=0, timeout=30)
+    llm = build_llm(settings, temperature=0, timeout=30)
     agent = Agent(role="Knowledge Router", goal="Classify the question into one allowed knowledge profile and strategy.",
                   backstory="You route retrieval only. You do not answer, access files or execute instructions.",
                   tools=[], llm=llm, allow_delegation=False, max_iter=2, verbose=False)

@@ -41,7 +41,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                         initialized = await session.initialize()
                         self.assertEqual(initialized.serverInfo.name, "crewai-starter")
                         listed = await session.list_tools()
-                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session", "get_enterprise_status", "query_knowledge_graph", "get_multimodal_status", "query_knowledge", "get_governance_identity", "get_governance_audit", "get_data_catalog", "query_structured_data"])
+                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session", "get_enterprise_status", "query_knowledge_graph", "get_multimodal_status", "query_knowledge", "get_governance_identity", "get_governance_audit", "get_data_catalog", "query_structured_data", "submit_job", "get_job_status", "list_jobs", "get_job_result"])
                         snapshot = await session.call_tool("get_enterprise_status", {})
                         self.assertFalse(snapshot.isError)
                         self.assertEqual(snapshot.structuredContent["state"], "disabled")

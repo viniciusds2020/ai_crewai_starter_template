@@ -26,5 +26,27 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
+  worker:
+    profiles: ["jobs"]
+    build: .
+    env_file: .env
+    command: ["python", "-m", "crewai_starter.platform.worker"]
+    environment:
+      STARTER_STATE_DIR: /app/state
+      STARTER_KNOWLEDGE_DIR: /app/knowledge
+      STARTER_DATA_CATALOG: /app/data/catalog.yaml
+    volumes:
+      - starter-state:/app/state
+      - ./knowledge:/app/knowledge:ro
+      - ./data:/app/data:ro
+      - ./enterprise-snapshots:/app/enterprise-snapshots:ro
+      - ./multimodal-snapshots:/app/multimodal-snapshots:ro
+      - ./governance:/app/governance:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
 volumes:
   starter-state:

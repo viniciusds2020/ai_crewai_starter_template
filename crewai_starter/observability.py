@@ -16,6 +16,17 @@ from dotenv import load_dotenv
 
 logger = logging.getLogger(__name__)
 _current = ContextVar("starter_trace", default=None)
+_usage = ContextVar("starter_usage", default=None)
+
+
+@contextmanager
+def collect_usage():
+    totals = {"reports": 0, "incomplete": 0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    token = _usage.set(totals)
+    try:
+        yield totals
+    finally:
+        _usage.reset(token)
 
 
 def _attr(key, value):
@@ -145,6 +156,14 @@ def record_usage(attrs, usage):
         if type(value) is int and value >= 0:
             counts[name] = value
             attrs["starter." + name] = value
+    totals = _usage.get()
+    if totals is not None:
+        totals["reports"] += 1
+        if not {"prompt_tokens", "completion_tokens", "total_tokens"} <= counts.keys():
+            totals["incomplete"] += 1
+        else:
+            for name in counts:
+                totals[name] += counts[name]
     if "prompt_tokens" in counts and "completion_tokens" in counts:
         try:
             rates = [float(os.environ[key]) for key in ("STARTER_INPUT_USD_PER_MTOK", "STARTER_OUTPUT_USD_PER_MTOK")]

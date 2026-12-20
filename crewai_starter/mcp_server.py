@@ -26,6 +26,8 @@ from .multimodal.snapshot import status as multimodal_status
 from .governance.policy import enabled, authorize, GovernanceError, identity
 from .governance.audit import summary as audit_summary
 from .governance.knowledge_service import KnowledgeRequest,KnowledgeResult,query_knowledge
+from .platform import store as jobs
+from .platform.contracts import JobRequest,JobRef,JobStatus,JobList,Draft
 
 server = Server(
     "crewai-starter", version=VERSION,
@@ -78,6 +80,14 @@ async def list_tools() -> list[types.Tool]:
         types.Tool(name="query_structured_data", description="Run a bounded analytical SELECT against approved snapshots, or plan SQL from a question using Groq.",
                    inputSchema=DataRequest.model_json_schema(),outputSchema=DataResult.model_json_schema(),
                    annotations=types.ToolAnnotations(readOnlyHint=True,openWorldHint=True)),
+        types.Tool(name="submit_job", description="Queue an approved-template knowledge workflow; requires human review before release.",
+                   inputSchema=JobRequest.model_json_schema(),outputSchema=JobStatus.model_json_schema()),
+        types.Tool(name="get_job_status", description="Inspect an owned job.",
+                   inputSchema=JobRef.model_json_schema(),outputSchema=JobStatus.model_json_schema()),
+        types.Tool(name="list_jobs", description="List owned jobs.",inputSchema={"type":"object","properties":{},"additionalProperties":False},
+                   outputSchema=JobList.model_json_schema()),
+        types.Tool(name="get_job_result", description="Read only a human-approved result; approve in the administrative API/UI.",
+                   inputSchema=JobRef.model_json_schema(),outputSchema=Draft.model_json_schema()),
     ]
 
 
@@ -91,6 +101,7 @@ _ACTIONS={
     "generate_article":"generate","create_memory_session":"memory","forget_memory_session":"memory",
     "get_enterprise_status":"status_global","get_multimodal_status":"status_global",
     "query_knowledge_graph":"graph","query_knowledge":"knowledge","get_data_catalog":"catalog",
+    **{name:"generate" for name in ("submit_job","get_job_status","list_jobs","get_job_result")},
     "query_structured_data":"data_query","get_governance_identity":"identity","get_governance_audit":"audit",
 }
 
@@ -104,6 +115,28 @@ async def call_tool(name: str, arguments: dict):
         return _error(str(exc))
 
 async def _dispatch_tool(name: str, arguments: dict):
+    if name in {"submit_job","get_job_status","list_jobs","get_job_result"}:
+        try:
+            if name=="submit_job":
+                result=await anyio.to_thread.run_sync(jobs.submit,JobRequest.model_validate(arguments))
+            elif name=="list_jobs":
+                if arguments:
+                    return _error("Invalid job request.")
+                result=await anyio.to_thread.run_sync(jobs.list_jobs)
+            else:
+                ref=JobRef.model_validate(arguments)
+                if name=="get_job_status":
+                    result=await anyio.to_thread.run_sync(jobs.status,ref.job_id)
+                else:
+                    result=await anyio.to_thread.run_sync(lambda: jobs.draft(ref.job_id,approved=True))
+            return result.model_dump(mode="json")
+        except ValidationError:
+            return _error("Invalid job request.")
+        except jobs.JobError as exc:
+            return _error(str(exc))
+        except ConfigurationError:
+            return _error("Job gateway not configured.")
+
     if name in {"get_governance_identity","get_governance_audit"}:
         if arguments:
             return _error("Invalid governance request.")

@@ -1,6 +1,6 @@
 """Tool-free native CrewAI SQL planner. It sees curated schema metadata, not data rows."""
 import os
-from ..settings import Settings
+from ..settings import Settings, build_llm
 from ..observability import observe, record_usage
 from .contracts import SQLPlan
 
@@ -8,9 +8,9 @@ from .contracts import SQLPlan
 def build_sql_crew():
     os.environ.setdefault("OTEL_SDK_DISABLED","true")
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP","True")
-    from crewai import Agent, Crew, LLM, Process, Task
+    from crewai import Agent, Crew, Process, Task
     settings=Settings.from_env()
-    llm=LLM(model=f"groq/{settings.model}",api_key=settings.api_key,temperature=0,timeout=30)
+    llm=build_llm(settings,temperature=0,timeout=30)
     agent=Agent(role="Structured Data SQL Analyst",goal="Plan a read-only DuckDB analytical SELECT.",
         backstory="You translate analytical questions to SQL. You cannot execute tools or access databases.",
         llm=llm,tools=[],allow_delegation=False,max_iter=2,verbose=False)
