@@ -31,6 +31,8 @@ from .platform import store as jobs
 from .platform.contracts import JobRequest, JobRef, Decision, JobStatus, JobList, Draft
 from .automation.contracts import AutomationRequest, AutomationResult, HybridRequest, HybridResult
 from .automation.service import run_automation, run_hybrid, AutomationError
+from .processes import store as processes
+from .processes.contracts import ProcessRequest, ProcessRef, ProcessDecision, ProcessSummary, ProcessStatus
 from .triggers import store as triggers
 from .triggers.connectors import from_csv
 from .triggers.contracts import (ScheduleRequest, ScheduleStatus, ScheduleRef,
@@ -39,6 +41,7 @@ from .triggers.contracts import (ScheduleRequest, ScheduleStatus, ScheduleRef,
 _ACTIONS = {
     "/v1/articles":"generate",
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
+    **{"/v1/processes"+suffix:"automation" for suffix in ("","/status","/decision","/cancel")},
     **{"/v1/triggers/"+suffix:"automation" for suffix in (
         "schedules","schedules/status","schedules/cancel","webhook","csv","runs","runs/status")},
     "/v1/memory/sessions":"memory", "/v1/memory/sessions/forget":"memory",
@@ -252,6 +255,35 @@ def create_app(api_key: str | None = None) -> FastAPI:
               tags=["triggers"], dependencies=[Depends(require_key)])
     def get_trigger_run(request: RunRef):
         return triggers.run_status(request.run_id)
+
+    @app.exception_handler(processes.ProcessError)
+    async def process_error(_: Request, exc: processes.ProcessError):
+        return JSONResponse(status_code=exc.status, content={"detail":str(exc)})
+
+    @app.post("/v1/processes", response_model=ProcessStatus, status_code=202,
+              tags=["processes"], dependencies=[Depends(require_key)])
+    def create_process(request: ProcessRequest):
+        return processes.submit(request)
+
+    @app.get("/v1/processes", response_model=list[ProcessSummary],
+             tags=["processes"], dependencies=[Depends(require_key)])
+    def list_processes():
+        return processes.list_processes()
+
+    @app.post("/v1/processes/status", response_model=ProcessStatus,
+              tags=["processes"], dependencies=[Depends(require_key)])
+    def process_status(request: ProcessRef):
+        return processes.status(request.process_id)
+
+    @app.post("/v1/processes/decision", response_model=ProcessStatus,
+              tags=["processes"], dependencies=[Depends(require_key)])
+    def decide_process(request: ProcessDecision):
+        return processes.decide(request)
+
+    @app.post("/v1/processes/cancel", response_model=ProcessStatus,
+              tags=["processes"], dependencies=[Depends(require_key)])
+    def cancel_process(request: ProcessRef):
+        return processes.cancel(request.process_id)
 
     @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
     def admin():

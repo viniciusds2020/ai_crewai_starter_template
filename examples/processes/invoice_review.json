@@ -1,0 +1,10 @@
+{
+  "event_id": "invoice-process-demo-001",
+  "steps": [
+    {"kind":"automation","id":"validate","next":"route","automation":{"batch":{"workflow":"invoice_reconciliation","records":[{"record_id":"invoice-1","expected_cents":10000,"received_cents":9950}]}}},
+    {"kind":"branch","id":"route","source":"validate","predicate":"has_review","if_true":"human","if_false":"done"},
+    {"kind":"approval","id":"human","next":"classify"},
+    {"kind":"automation","id":"classify","next":"done","automation":{"batch":{"workflow":"document_intake","records":[{"record_id":"document-1","category":"invoice","metadata_complete":true}]}}},
+    {"kind":"end","id":"done"}
+  ]
+}

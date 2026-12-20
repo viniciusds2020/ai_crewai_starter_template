@@ -88,19 +88,31 @@ def _get(conn,id,owner):
     return row
 
 
-def submit(request: JobRequest):
+def prepare_submission(request: JobRequest):
+    """Validate authorization, data screening and model route before DB admission."""
     owner=_owner()
     screen_model(request.topic)
-    route=Settings.from_env().route
+    return owner, Settings.from_env().route
+
+
+def insert_prepared(conn, request: JobRequest, owner, route):
+    """Internal atomic admission; caller must have prepared in generate context."""
+    if _owner()!=owner:
+        raise JobError(403,"Job authorization changed.")
+    if conn.execute("SELECT count(*) FROM jobs").fetchone()[0]>=MAX_JOBS:
+        raise JobError(429,"Queue capacity reached; rotate terminal jobs offline.")
     id=uuid4().hex
+    timestamp=now()
+    conn.execute("""INSERT INTO jobs(id,tenant,principal,revision,template,request,route,status,created,updated)
+                    VALUES(?,?,?,?,?,?,?,'queued',?,?)""",(id,*owner,request.template,request.model_dump_json(),route,timestamp,timestamp))
+    _event(conn,id,"queued")
+    return _status(_get(conn,id,owner))
+
+
+def submit(request: JobRequest):
+    owner, route = prepare_submission(request)
     with db() as conn:
-        if conn.execute("SELECT count(*) FROM jobs").fetchone()[0]>=MAX_JOBS:
-            raise JobError(429,"Queue capacity reached; rotate terminal jobs offline.")
-        timestamp=now()
-        conn.execute("""INSERT INTO jobs(id,tenant,principal,revision,template,request,route,status,created,updated)
-                        VALUES(?,?,?,?,?,?,?,'queued',?,?)""",(id,*owner,request.template,request.model_dump_json(),route,timestamp,timestamp))
-        _event(conn,id,"queued")
-        return _status(_get(conn,id,owner))
+        return insert_prepared(conn,request,owner,route)
 
 
 def list_jobs():
