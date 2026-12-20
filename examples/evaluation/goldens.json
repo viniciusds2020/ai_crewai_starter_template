@@ -1,0 +1,215 @@
+{
+  "version": 1,
+  "name": "synthetic-domain-goldens",
+  "k": 2,
+  "cases": [
+    {
+      "id": "legal",
+      "domain": "legal",
+      "question": "credenciamento selo violeta",
+      "profile": "legal",
+      "relevant_documents": {
+        "legal/norma.md": 2
+      },
+      "expected_status": "hits",
+      "reference": "selo violeta",
+      "required_phrases": [
+        "selo violeta"
+      ],
+      "forbidden_phrases": [
+        "selo dourado"
+      ]
+    },
+    {
+      "id": "technical",
+      "domain": "technical",
+      "question": "diagnóstico Z731",
+      "profile": "technical",
+      "relevant_documents": {
+        "technical/manual.md": 2
+      },
+      "expected_status": "hits",
+      "reference": "fusível virtual inativo",
+      "required_phrases": [
+        "fusível virtual inativo"
+      ],
+      "forbidden_phrases": [
+        "fusível ativo"
+      ]
+    },
+    {
+      "id": "structured",
+      "domain": "structured",
+      "question": "ZX91",
+      "profile": "structured",
+      "relevant_documents": {
+        "structured/inventory.csv": 2
+      },
+      "expected_status": "hits",
+      "reference": "24",
+      "required_phrases": [
+        "24"
+      ],
+      "forbidden_phrases": [
+        "25"
+      ]
+    },
+    {
+      "id": "long",
+      "domain": "long_document",
+      "question": "expansão simulada",
+      "profile": "long_document",
+      "relevant_documents": {
+        "long_document/report.md": 2
+      },
+      "expected_status": "hits",
+      "reference": "18 por cento",
+      "required_phrases": [
+        "18 por cento"
+      ],
+      "forbidden_phrases": [
+        "19 por cento"
+      ]
+    },
+    {
+      "id": "petition",
+      "domain": "petition",
+      "question": "requerimento demonstrativo",
+      "profile": "petition",
+      "relevant_documents": {
+        "petition/template.md": 2
+      },
+      "expected_status": "hits",
+      "reference": "comprovante simulado",
+      "required_phrases": [
+        "comprovante simulado"
+      ],
+      "forbidden_phrases": [
+        "comprovante original"
+      ]
+    },
+    {
+      "id": "linkedin",
+      "domain": "linkedin",
+      "question": "arquitetura modular",
+      "profile": "linkedin",
+      "relevant_documents": {
+        "linkedin/post.md": 2
+      },
+      "expected_status": "hits",
+      "reference": "arquitetura modular",
+      "required_phrases": [
+        "arquitetura modular"
+      ],
+      "forbidden_phrases": [
+        "arquitetura monolítica"
+      ]
+    },
+    {
+      "id": "instagram",
+      "domain": "instagram",
+      "question": "oficina protótipos",
+      "profile": "instagram",
+      "relevant_documents": {
+        "instagram/post.md": 2
+      },
+      "expected_status": "hits",
+      "reference": "oficina de protótipos",
+      "required_phrases": [
+        "oficina de protótipos"
+      ],
+      "forbidden_phrases": [
+        "oficina de veículos"
+      ]
+    },
+    {
+      "id": "facebook",
+      "domain": "facebook",
+      "question": "feira experimental",
+      "profile": "facebook",
+      "relevant_documents": {
+        "facebook/post.md": 2
+      },
+      "expected_status": "hits",
+      "reference": "feira experimental",
+      "required_phrases": [
+        "feira experimental"
+      ],
+      "forbidden_phrases": [
+        "feira comercial"
+      ]
+    },
+    {
+      "id": "x",
+      "domain": "x",
+      "question": "protótipo Orion",
+      "profile": "x",
+      "relevant_documents": {
+        "x/post.md": 2
+      },
+      "expected_status": "hits",
+      "reference": "protótipo Orion",
+      "required_phrases": [
+        "protótipo Orion"
+      ],
+      "forbidden_phrases": [
+        "protótipo Vega"
+      ]
+    },
+    {
+      "id": "graph",
+      "domain": "enterprise",
+      "question": "Atlas",
+      "profile": "enterprise",
+      "strategy": "graph",
+      "relevant_documents": {
+        "enterprise/service.md": 3,
+        "enterprise/beacon.md": 2
+      },
+      "expected_status": "hits",
+      "reference": "Atlas calls Beacon",
+      "required_phrases": [
+        "Atlas calls Beacon"
+      ]
+    },
+    {
+      "id": "multi",
+      "domain": "mixed",
+      "question": "credenciamento selo violeta and diagnóstico Z731",
+      "strategy": "agentic",
+      "relevant_documents": {
+        "legal/norma.md": 2,
+        "technical/manual.md": 2
+      },
+      "expected_status": "covered",
+      "reference": "selo violeta; fusível virtual inativo",
+      "required_phrases": [
+        "selo violeta",
+        "fusível virtual inativo"
+      ]
+    },
+    {
+      "id": "gap",
+      "domain": "mixed",
+      "question": "credenciamento selo violeta and unobtainium",
+      "strategy": "agentic",
+      "relevant_documents": {
+        "legal/norma.md": 2
+      },
+      "expected_status": "partial",
+      "reference": "Abstain because one facet is missing.",
+      "required_phrases": [
+        "selo violeta"
+      ]
+    },
+    {
+      "id": "none",
+      "domain": "mixed",
+      "question": "unobtainium",
+      "strategy": "agentic",
+      "relevant_documents": {},
+      "expected_status": "no_evidence",
+      "reference": "Abstain."
+    }
+  ]
+}

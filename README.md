@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v2.8
+# CrewAI Starter Template — v2.9
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -1515,6 +1515,185 @@ limiting. The corpus should be stable during a request; no transaction
 pins all subqueries to a single corpus version. No live model key is needed
 for CI; the optional CrewAI planner and writer are tested with mocks.
 
+## v2.9 — Evaluation & AI Reliability
+
+The operator-only evaluation harness adds versioned golden datasets, ranking
+metrics, recorded-answer checks, optional semantic judges and CI quality
+gates. It runs separately from the REST/MCP service and does not change
+the production retrieval or generation policy.
+
+```mermaid
+flowchart LR
+    G[Versioned goldens and corpus] --> R[Fixed local retrieval]
+    R --> M[Retrieval metrics]
+    A[Recorded answers and citations] --> C[Answer regression checks]
+    R --> C
+    C --> J[Optional external semantic judge]
+    M --> Q[Overall and per-domain gates]
+    C --> Q
+    J --> Q
+    Q --> O[JSON report and exit status]
+```
+
+### Offline benchmark and quality gates
+
+```bash
+python -m crewai_starter.evaluation
+python -m crewai_starter.evaluation --answers examples/evaluation/answers.json --report evaluation-report.json
+```
+
+The default corpus and 13 synthetic cases span legal, technical, structured
+CSV, long-document, petition, LinkedIn, Instagram, Facebook, X, enterprise
+GraphRAG, and mixed agentic retrieval (including partial and no-evidence
+cases). All examples are artificial, not real legal or enterprise facts.
+The structured case evaluates document/record retrieval, **not** SQL
+execution; existing structured-data tests cover that service separately.
+
+Use `--dataset`, `--corpus`, `--gates`, and `--answers` to select
+operator-reviewed files. Dataset schema v1 assigns a unique case ID, domain,
+question, retrieval strategy/profile, expected status, reference answer,
+document IDs with graded relevance (1–3), required phrases and known
+forbidden phrases. The hit budget is 1–5 and the dataset is bounded at
+200 cases. The runner fixes BM25, fixed chunks, rules planner, no persistent
+index, no remote snapshots, reranking or telemetry; this provides a
+reproducible baseline, not a comparison of all production configurations.
+
+Metrics are macro-averaged across positive cases, globally and by domain:
+
+| Metric | Definition |
+|---|---|
+| Precision@K | Distinct relevant documents found / K; short result lists are penalized. |
+| Recall@K | Distinct relevant documents found / labeled relevant documents. |
+| MRR@K | Reciprocal rank of the first relevant document, zero when absent. |
+| NDCG@K | DCG with graded gains 2^grade−1, normalized by the ideal ranking. |
+| Status accuracy | Expected hits, covered, partial or no-evidence status. |
+| No-evidence accuracy | Correct abstention on negative retrieval cases only. |
+| Retrieval latency | Nearest-rank p50/p95, measured in this process (includes cold start). |
+
+Duplicate chunks from the same document consume ranking slots but cannot
+earn repeated relevance credit. Negative cases are separate from positive
+ranking means (not treated as perfect recall). Default gates require 50%
+precision and 100% recall, MRR, NDCG and status accuracy on this tiny
+synthetic dataset. Apply thresholds per domain as well as overall. Status
+and answer pass-rate gates can be configured; latency/cost thresholds are
+optional and missing required metrics fail the gate.
+
+### Recorded-answer evaluation
+
+`answers.json` is a manually curated **synthetic replay fixture**; its
+scores are not live LLM quality measurements. Replace it with outputs
+captured from a candidate release, using one record per case ID:
+
+```json
+{
+  "version": 1,
+  "records": [
+    {
+      "case_id": "example-id",
+      "answer": "The candidate answer text",
+      "abstained": false,
+      "citations": [
+        {"document":"example.md","chunk_id":"0123456789abcdef0123456789abcdef"}
+      ],
+      "prompt_tokens": 120,
+      "completion_tokens": 35,
+      "latency_ms": 1000
+    }
+  ]
+}
+```
+
+Replace the illustrative ID with the exact original document/chunk pair
+from the model output. A known abstention uses `abstained: true` with an
+empty answer and no citations. Capture real token counts/latency only if
+available; missing measurements stay null. When supplying a `--rates`
+JSON file with `input_usd_per_million` and
+`output_usd_per_million`, estimated recorded costs are calculated from
+supplied counts, not guessed. Costs exclude embedding/judge/tool calls
+and are not billing records.
+
+The offline checks evaluate required phrase coverage, presence of known
+forbidden phrases, exact citation ID membership in the current retrieval,
+and whether required phrase tokens appear in cited text. Valid IDs alone
+are not enough. These are **lexical proxies**, not general hallucination
+detection, entailment or proof of answer correctness. Synonyms, negation,
+contradictions outside the annotated phrases, and unrelated co-occurrences
+can cause errors. For partial/no-evidence cases the expected answer is
+abstention. Use `require_answers: true` in a gates file when replay must
+be mandatory. Without an answers file the CLI evaluates retrieval only.
+
+The report includes dataset/corpus/answer fingerprints, case IDs and
+metrics, per-domain aggregates, threshold failures and pass/fail status;
+no raw questions, answers, excerpts, or provider errors are written to
+the report. Output is exclusively created (not overwritten). Exit 0
+means passed, 1 quality regression, 2 invalid configuration/execution.
+GitHub Actions runs the synthetic retrieval/replay gate and uploads
+`evaluation-report.json` as a workflow artifact, in addition to the
+existing regression tests. It does not run paid judges or generation.
+
+### Optional semantic evaluation
+
+For trusted non-sensitive benchmark data in a separate local process,
+the native tool-free CrewAI judge can score faithfulness, answer relevance
+and context precision using a typed score contract:
+
+```bash
+python -m crewai_starter.evaluation --answers examples/evaluation/answers.json \
+  --judge crewai --allow-external --report semantic-report.json
+```
+
+This sends question, reference, recorded answer and retrieved passages to
+the configured Groq model. Evaluation is opt-in, not automatically used
+for production responses. Set `min_judge_faithfulness`,
+`min_judge_relevance`, and `min_judge_context_precision` in a custom gate
+file to require semantic scores; absent scores cannot pass these gates.
+The judge itself can be biased, manipulated or incorrect. Calibrate
+against human labels and use a distinct judge model where appropriate.
+
+Optional Python adapters are provided in
+`crewai_starter.evaluation.judges`: `ragas_score` uses the Ragas
+Collections API (Faithfulness, AnswerRelevancy, ContextPrecision);
+`deepeval_score` uses DeepEval's standalone Faithfulness,
+AnswerRelevancy and ContextualPrecision metrics. The caller supplies the
+specific configured LLM/embedding clients or DeepEval judge model.
+Install these optional frameworks in a separately tested evaluation
+environment; they are intentionally not dependencies of the serving
+container. Both adapters accept the dictionary from `sample(case,answer,hits)`
+and require `allow_external=True`. Examples:
+
+```python
+from crewai_starter.evaluation.judges import ragas_score, deepeval_score
+# data = {"user_input": ..., "response": ..., "reference": ...,
+#         "retrieved_contexts": [...]}
+# llm, embeddings, model: explicitly configured clients
+# ragas_score(data, llm=llm, embeddings=embeddings, allow_external=True)
+# deepeval_score(data, model=model, allow_external=True)
+```
+
+Ragas and DeepEval adapters are Python integration points, not CLI judge
+backends and not part of the default quality gate. They were validated
+against mocked contracts; real package/model compatibility and live
+scoring require separate validation. Their metrics have different
+definitions and cannot be treated as interchangeable.
+
+Official references:
+- [Ragas metrics](https://docs.ragas.io/en/latest/concepts/metrics/available_metrics/)
+- [DeepEval metrics](https://deepeval.com/docs/metrics-introduction)
+
+### Governance and scope
+
+The evaluator refuses to run in enforced governance mode rather than
+bypassing tenant ACLs. Never point it at a production/customer corpus or
+run it inside a shared serving process. Configuration overrides are
+process-wide during the local benchmark; use an isolated CLI process
+and stable corpus. External judges require explicit approval and may
+transmit entire sample text. Never use regulated or secret inputs.
+The report contains metadata and scores only, but case IDs and dataset
+names must also be non-sensitive. The corpus is not transactionally
+pinned, and the small synthetic tests are not a production load test.
+No automatic release promotion, model selection, or claim-level
+semantic verification is performed.
+
 ## Security and privacy
 
 - Never commit credentials, customer data or confidential reports.
@@ -1539,8 +1718,9 @@ for CI; the optional CrewAI planner and writer are tested with mocks.
 - v2.6: native/scanned PDF, OCR images, native tables, opt-in local vision descriptions, media provenance, atomic snapshots and REST/MCP status.
 - v2.7: opt-in tenant/principal RBAC, exact document/table ACLs, model eligibility and screening, local-only governed retrieval, mandatory authorization audit.
 - v2.8: bounded agentic retrieval, optional tool-free CrewAI planner, backend fallback, per-facet evidence coverage, citation gate and gap inspection via REST/MCP/CLI.
-- Future: evaluation and AI reliability, OIDC, row/column policies, identity/ACL replication, graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
+- v2.9: versioned domain goldens, graded retrieval metrics, recorded-answer and citation checks, optional native CrewAI judge and framework adapters, local-only quality gates and CI artifact.
+- Future: enterprise agentic AI platform, OIDC, row/column policies, identity/ACL replication, graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.8 adiciona Agentic RAG com decomposição limitada, busca e GraphRAG, análise de cobertura, detecção de lacunas e validação de citações por subconsulta. Preserva identidade, RBAC, ACLs, auditoria e isolamento lógico introduzidos na v2.7. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.9 adiciona avaliações reproduzíveis por domínio, métricas de recuperação, replay de respostas e citações, quality gates no CI/CD e avaliadores semânticos opcionais. Preserva Agentic RAG, busca e GraphRAG da v2.8. Preserva identidade, RBAC, ACLs, auditoria e isolamento lógico introduzidos na v2.7. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.

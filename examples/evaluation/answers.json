@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "case_id": "legal",
+      "answer": "selo violeta",
+      "citations": [
+        {
+          "document": "legal/norma.md",
+          "chunk_id": "5445787b3fddc35e2638a73e3bd3eda1"
+        }
+      ]
+    },
+    {
+      "case_id": "technical",
+      "answer": "fusível virtual inativo",
+      "citations": [
+        {
+          "document": "technical/manual.md",
+          "chunk_id": "46d88f58c7f459b3bebf481895d1141e"
+        }
+      ]
+    },
+    {
+      "case_id": "structured",
+      "answer": "24",
+      "citations": [
+        {
+          "document": "structured/inventory.csv",
+          "chunk_id": "ed067d95b67669cfcb14be9f9b56093c"
+        }
+      ]
+    },
+    {
+      "case_id": "long",
+      "answer": "18 por cento",
+      "citations": [
+        {
+          "document": "long_document/report.md",
+          "chunk_id": "b607d9e285c888ade0cfc2896ac334b6"
+        }
+      ]
+    },
+    {
+      "case_id": "petition",
+      "answer": "comprovante simulado",
+      "citations": [
+        {
+          "document": "petition/template.md",
+          "chunk_id": "a277929eb2d29de3fb57e303b3ceca17"
+        }
+      ]
+    },
+    {
+      "case_id": "linkedin",
+      "answer": "arquitetura modular",
+      "citations": [
+        {
+          "document": "linkedin/post.md",
+          "chunk_id": "4e88b0d0ca24a4629513997a35be129c"
+        }
+      ]
+    },
+    {
+      "case_id": "instagram",
+      "answer": "oficina de protótipos",
+      "citations": [
+        {
+          "document": "instagram/post.md",
+          "chunk_id": "5198606f4607d18f2350e9fc9fd802c9"
+        }
+      ]
+    },
+    {
+      "case_id": "facebook",
+      "answer": "feira experimental",
+      "citations": [
+        {
+          "document": "facebook/post.md",
+          "chunk_id": "34008873bdedfc8d7b54636d8c61a2a5"
+        }
+      ]
+    },
+    {
+      "case_id": "x",
+      "answer": "protótipo Orion",
+      "citations": [
+        {
+          "document": "x/post.md",
+          "chunk_id": "03ea3641a830589a17df579cc3a558f3"
+        }
+      ]
+    },
+    {
+      "case_id": "graph",
+      "answer": "Atlas calls Beacon",
+      "citations": [
+        {
+          "document": "enterprise/service.md",
+          "chunk_id": "fe757d81c026dc657664fceee21c4157"
+        },
+        {
+          "document": "enterprise/beacon.md",
+          "chunk_id": "3b093a9b2a1914fa04038a1a8cab9218"
+        }
+      ]
+    },
+    {
+      "case_id": "multi",
+      "answer": "selo violeta; fusível virtual inativo",
+      "citations": [
+        {
+          "document": "legal/norma.md",
+          "chunk_id": "5445787b3fddc35e2638a73e3bd3eda1"
+        },
+        {
+          "document": "technical/manual.md",
+          "chunk_id": "46d88f58c7f459b3bebf481895d1141e"
+        }
+      ]
+    },
+    {
+      "case_id": "gap",
+      "abstained": true
+    },
+    {
+      "case_id": "none",
+      "abstained": true
+    }
+  ]
+}

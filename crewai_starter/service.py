@@ -11,7 +11,7 @@ from .memory import MemorySessionError, SessionToken, memory_store
 from .chunking import Strategy
 from .routing import ProfileSelector
 
-VERSION = "2.8.0"
+VERSION = "2.9.0"
 ErrorCode = Literal["forbidden", "configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
     "forbidden": "Operation not permitted by governance policy.",

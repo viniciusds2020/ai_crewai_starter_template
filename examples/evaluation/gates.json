@@ -1,0 +1,10 @@
+{
+  "min_precision": 0.5,
+  "min_recall": 1,
+  "min_mrr": 1,
+  "min_ndcg": 1,
+  "min_status_accuracy": 1,
+  "min_phrase_coverage": 1,
+  "min_citation_integrity": 1,
+  "min_answer_pass_rate": 1
+}
