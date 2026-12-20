@@ -1,0 +1,5 @@
+{
+  "event_id": "lead-csv-demo-001",
+  "workflow": "lead_triage",
+  "csv": "record_id,consent_to_contact,qualified\nlead-1,true,true\nlead-2,false,true\nlead-3,true,false\n"
+}

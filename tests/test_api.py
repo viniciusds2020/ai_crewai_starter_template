@@ -21,7 +21,7 @@ class APITests(unittest.TestCase):
     def test_health_without_auth(self):
         response = self.client.get("/health")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"status": "ok", "version": "3.1.0"})
+        self.assertEqual(response.json(), {"status": "ok", "version": "3.2.0"})
 
     @patch("crewai_starter.api.generate_article")
     def test_requires_valid_service_key(self, generate):

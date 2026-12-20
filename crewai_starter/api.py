@@ -31,10 +31,16 @@ from .platform import store as jobs
 from .platform.contracts import JobRequest, JobRef, Decision, JobStatus, JobList, Draft
 from .automation.contracts import AutomationRequest, AutomationResult, HybridRequest, HybridResult
 from .automation.service import run_automation, run_hybrid, AutomationError
+from .triggers import store as triggers
+from .triggers.connectors import from_csv
+from .triggers.contracts import (ScheduleRequest, ScheduleStatus, ScheduleRef,
+                                 RunRef, RunStatus, WebhookRequest, CSVRequest)
 
 _ACTIONS = {
     "/v1/articles":"generate",
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
+    **{"/v1/triggers/"+suffix:"automation" for suffix in (
+        "schedules","schedules/status","schedules/cancel","webhook","csv","runs","runs/status")},
     "/v1/memory/sessions":"memory", "/v1/memory/sessions/forget":"memory",
     "/v1/data/catalog":"catalog", "/v1/data/query":"data_query",
     "/v1/graph/query":"graph", "/v1/knowledge/query":"knowledge",
@@ -198,6 +204,54 @@ def create_app(api_key: str | None = None) -> FastAPI:
             raise
         except ConfigurationError:
             raise HTTPException(503, detail="Model gateway not configured.") from None
+
+    @app.exception_handler(triggers.TriggerError)
+    async def trigger_error(_: Request, exc: triggers.TriggerError):
+        return JSONResponse(status_code=exc.status, content={"detail":str(exc)})
+
+    @app.post("/v1/triggers/schedules", response_model=ScheduleStatus, status_code=201,
+              tags=["triggers"], dependencies=[Depends(require_key)])
+    def create_schedule(request: ScheduleRequest):
+        return triggers.create_schedule(request)
+
+    @app.get("/v1/triggers/schedules", response_model=list[ScheduleStatus],
+             tags=["triggers"], dependencies=[Depends(require_key)])
+    def list_schedules():
+        return triggers.list_schedules()
+
+    @app.post("/v1/triggers/schedules/status", response_model=ScheduleStatus,
+              tags=["triggers"], dependencies=[Depends(require_key)])
+    def get_schedule(request: ScheduleRef):
+        return triggers.schedule_status(request.schedule_id)
+
+    @app.post("/v1/triggers/schedules/cancel", response_model=ScheduleStatus,
+              tags=["triggers"], dependencies=[Depends(require_key)])
+    def cancel_schedule(request: ScheduleRef):
+        return triggers.cancel(request.schedule_id)
+
+    @app.post("/v1/triggers/webhook", response_model=RunStatus, status_code=202,
+              tags=["triggers"], dependencies=[Depends(require_key)])
+    def automation_webhook(request: WebhookRequest):
+        return triggers.enqueue("webhook", request.event_id, request.automation)
+
+    @app.post("/v1/triggers/csv", response_model=RunStatus, status_code=202,
+              tags=["triggers"], dependencies=[Depends(require_key)])
+    def automation_csv(request: CSVRequest):
+        try:
+            automation = from_csv(request)
+        except ValueError:
+            raise HTTPException(422, detail="Invalid CSV input.") from None
+        return triggers.enqueue("csv", request.event_id, automation)
+
+    @app.get("/v1/triggers/runs", response_model=list[RunStatus],
+             tags=["triggers"], dependencies=[Depends(require_key)])
+    def list_trigger_runs():
+        return triggers.list_runs()
+
+    @app.post("/v1/triggers/runs/status", response_model=RunStatus,
+              tags=["triggers"], dependencies=[Depends(require_key)])
+    def get_trigger_run(request: RunRef):
+        return triggers.run_status(request.run_id)
 
     @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
     def admin():

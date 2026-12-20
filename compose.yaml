@@ -48,5 +48,19 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
+  trigger-worker:
+    profiles: ["triggers"]
+    build: .
+    env_file: .env
+    command: ["python", "-m", "crewai_starter.triggers.worker"]
+    environment:
+      STARTER_STATE_DIR: /app/state
+    volumes:
+      - starter-state:/app/state
+      - ./governance:/app/governance:ro
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
 volumes:
   starter-state:
