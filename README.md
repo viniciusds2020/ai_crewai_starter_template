@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v2.6
+# CrewAI Starter Template — v2.7
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -9,7 +9,8 @@ flowchart TD
     A[CLI or Python] --> B[Initialize typed Flow state]
     R[FastAPI REST] --> S[Shared Article Service]
     M[MCP stdio] --> S
-    S --> B
+    S --> GOV[Opt-in identity + RBAC + ACL + audit]
+    GOV --> B
     R --> SD[Structured data service]
     M --> SD
     SD --> CAT[Approved catalog and tool-free SQL planner]
@@ -1227,6 +1228,187 @@ the v2.4 single-trust-domain requirement remains. Use isolation for
 untrusted parsers, reviewed source allowlists, approved models, appropriate
 retention and access controls; clear stale indexes/exports after revocation.
 
+## v2.7 — knowledge governance and ACLs
+
+The optional **enforced** mode adds request-level identity, tenant-scoped
+role-based permissions and exact resource ACLs to FastAPI, MCP stdio and
+supported CLI operations. It follows a deny-by-default approach: the
+operator owns the policy, the caller supplies only its secret credential,
+and a resource must be explicitly granted before it is read or used.
+The default `local` mode retains the original single-trust-domain behavior
+and shared REST key. This is a logical application boundary, not physical
+tenant isolation or a production identity provider.
+
+### Roles and exact ACLs
+
+| Role | Allowed operations |
+|---|---|
+| reader | Knowledge retrieval (search/overview/summary/graph), graph inspection |
+| writer | Reader capabilities and explicitly approved knowledge-only article generation |
+| analyst | Authorized table catalog and validated SELECT; Text-to-SQL only if model processing is allowed |
+| operator | Global snapshot metadata and operator-only enterprise/multimodal synchronization; no knowledge/table access by role alone |
+| auditor | Authorization decision counts for own tenant; no knowledge/table access by role alone |
+
+Each authenticated principal belongs to one tenant and may have multiple
+roles. Role capabilities are a union; a resource grant must match at least
+one of the principal's roles and, if an explicit `principals` list is set,
+also match the principal ID. Unlisted resources are denied even to
+operators or auditors. Resource names must be canonical, exact identifiers
+(no wildcard or caller-chosen paths). Sources are namespaced:
+
+- Local documents: `local/<relative path>`, e.g. `local/legal/manual.pdf`.
+  Governed citations use the same local prefix to avoid alias collisions.
+- Enterprise documents: `enterprise/<provider>/<alias>.md`.
+- Multimodal documents: `multimodal/<alias>.md`.
+- Structured tables: the configured catalog alias (case-insensitive).
+
+Policy validation rejects duplicate principals/tenant IDs/key references,
+unknown roles/tenants or grant principals, noncanonical document
+identifiers, duplicated grants and conflicting classifications for a
+resource shared across tenants. It is the operator's responsibility to
+review aliases when replacing source files or reusing table identifiers.
+
+### Offline two-tenant quickstart
+
+Use the synthetic example from the repository root. Configure the following
+variables in your shell or local .env. Generate distinct random keys locally
+using e.g. `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+Never commit or transmit actual keys in support logs. Shell example (use
+equivalent PowerShell environment syntax on Windows):
+
+```bash
+export STARTER_GOVERNANCE_MODE=enforced
+export STARTER_GOVERNANCE_POLICY=examples/governance/policy.yaml
+export STARTER_GOVERNANCE_AUDIT=state/governance-audit.sqlite3
+export STARTER_KNOWLEDGE_DIR=examples/governance/knowledge
+export STARTER_DATA_CATALOG=examples/structured/catalog.yaml
+export STARTER_ENTERPRISE_SNAPSHOT=
+export STARTER_MULTIMODAL_SNAPSHOT=
+export STARTER_PRINCIPAL_ALPHA="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export STARTER_PRINCIPAL_BETA="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export STARTER_PRINCIPAL_AUDITOR="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+python -m crewai_starter.governance validate
+export STARTER_GOVERNANCE_CLI_KEY="$STARTER_PRINCIPAL_ALPHA"
+python -m crewai_starter.governance identity
+python -m crewai_starter.inspect_knowledge --topic Queue
+python -m crewai_starter.graph --topic Queue
+python -m uvicorn crewai_starter.api:app --host 127.0.0.1 --port 8000
+```
+
+In another authorized shell, call the API using the same generated
+principal secret, not the legacy `STARTER_API_KEY`:
+
+```bash
+curl --fail -H "X-API-Key: $STARTER_PRINCIPAL_ALPHA"   -H "Content-Type: application/json"   -d '{"topic":"Queue","strategy":"graph"}'   http://127.0.0.1:8000/v1/knowledge/query
+```
+
+Switching to the Beta key returns only Beta's authorized sources and graph.
+For MCP stdio, the launching operator sets
+`STARTER_GOVERNANCE_MCP_KEY` to the intended principal key for that
+process; model/tool arguments cannot set or override it. Configure a
+separate process for each identity, not a shared privileged MCP daemon.
+
+All principal key environment variables in the policy must exist, be
+distinct and have between 32 and 512 characters. A missing/invalid policy,
+malformed mode, duplicate or missing credentials or unavailable audit DB
+fails closed rather than falling back to the local service key.
+`validate` checks schema and reports a policy digest/counts; it does not
+authenticate or test the keys. Each request loads the policy anew;
+revoke grants by atomically replacing the policy. Changes apply to
+subsequent requests, not work already authorized or output already
+delivered. Rotate environment secrets by securely restarting workers.
+
+### Retrieval and model processing
+
+- Authorization filters local file identifiers before parsing; approved
+  enterprise and multimodal snapshot envelopes are loaded/validated then
+  authorized documents are selected before chunking, GraphRAG, scoring,
+  or model context. Unauthorized graph nodes, edges and counts are not
+  constructed. No caller-controlled tenant, roles, source paths, policy
+  paths or ACL mutations.
+- Structured catalog metadata, dbt lineage, SQL validation/planning and
+  snapshot loading use only allowed table aliases. Direct SQL cannot
+  reference unauthorized tables. Grants are at **whole-table level**,
+  not row-level or column-level security; publish separate curated tables
+  for different access domains.
+- Enforced mode deliberately uses local BM25, fixed chunking and rule
+  routing; disables semantic embeddings, TEI reranking, persistent
+  vector caching and Langfuse export. GraphRAG still traverses authorized
+  chunks. This avoids stale or shared semantic indexes and unintended
+  external processing. The previous advanced modes remain in local mode.
+- Gov generation requires the writer capability, `use_knowledge: true`,
+  and tenant `allow_model_processing: true`. It sends only sources
+  explicitly labeled `model_allowed: true` and whose ACL allows the
+  caller. Public/internal are eligible for opt-in; confidential/restricted
+  resources cannot be model-enabled. Text-to-SQL likewise requires tenant
+  and table model opt-in before passing schema to the planner. Direct SQL
+  remains offline against authorized sources; source connector credentials
+  never enter the model prompt. Governance doesn't prevent an authorized
+  caller from receiving confidential/restricted data via local queries.
+- A basic sensitive-data screen blocks common secret assignments, selected
+  token prefixes, private-key markers and formatted CPF patterns in model
+  questions/context/catalog before model execution. This is a conservative
+  heuristic, not robust PII detection, redaction or a compliance guarantee.
+  Review model eligibility with data owners before enabling it. Questions
+  may still themselves contain sensitive information; never send
+  unapproved data to providers.
+- Memory sessions, public web search, verbose generation logging and
+  multimodal vision model ingestion are disabled in enforced mode. This
+  avoids reusing stale memory after revocation or sending unclassified
+  images to a model. Existing local-mode artifacts remain on disk and must
+  be protected or removed by the operator before deployment.
+
+### Interfaces and audit
+
+| REST (authenticated) | MCP tool |
+|---|---|
+| POST /v1/knowledge/query | query_knowledge |
+| GET /v1/governance/identity | get_governance_identity |
+| GET /v1/governance/audit | get_governance_audit |
+
+Existing protected REST/MCP operations are gated by their capability.
+Unauthorized roles/credentials return 403/401 respectively; invalid
+settings or missing audit storage return 503. Resource queries expose
+only the authorized corpus; ungranted documents are absent from results.
+Unknown/unauthorized table names share the existing invalid SQL/config
+error path. The health endpoint is liveness only.
+
+A dedicated SQLite database records timestamp, authenticated tenant and
+principal (if known), fixed operation, decision and policy SHA-256.
+Authorization allow/deny and sensitive model blocks are recorded without
+prompts, document text, SQL, raw keys or tokens. An allow event is a policy
+decision, not an execution-completion record. An auditor can inspect
+aggregated counts only for its tenant. Unknown identities are unattributed.
+The database is created with restrictive permissions when possible; use a
+dedicated trusted path, monitor capacity (100,000 decisions / 64 MiB file
+check), securely archive/rotate offline and restrict OS access. No automatic
+log deletion or tamper-proof signature. Audit write failure denies new
+operations rather than silently allowing access.
+
+For Docker Compose, mount a reviewed `./governance` directory read-only
+and set `STARTER_GOVERNANCE_POLICY=/app/governance/policy.yaml` and
+`STARTER_GOVERNANCE_AUDIT=/app/state/governance-audit.sqlite3`; configure
+secret injection for all principal keys. The persistent audit volume and
+source mounts are operator-owned, not tenant-accessible. Enforce TLS and
+authentication at a trusted reverse proxy before any network deployment.
+Do not expose the development bind or raw file/DB volumes to clients.
+
+### Security scope and verification
+
+This starter is not a production multi-tenant platform. All sources still
+live in an operator trust domain and snapshot parsing happens in one
+trusted process. No individual provider ACL synchronization, dynamic
+row/column policy, identity federation/OIDC/JWT, rate limiting, tenant
+encryption keys, complete DLP, retention enforcement, physical data
+separation, sandbox for arbitrary Python or tamper-evident audit trail.
+Source owners must grant the correct resource identity and retain control
+over model providers. The operator/OS administrator is trusted, and can
+inspect or replace source and policy files. Run independent security
+review and load testing before regulated deployments. Authorization tests
+cover cross-tenant, per-principal, concurrent calls, role escalation,
+revocation, model restrictions, local/enterprise/media ACLs, SQL planner
+isolation and audit failure; no real model call is needed.
+
 ## Security and privacy
 
 - Never commit credentials, customer data or confidential reports.
@@ -1249,8 +1431,9 @@ retention and access controls; clear stale indexes/exports after revocation.
 - v2.4: approved enterprise connectors, normalized code/API knowledge, atomic freshness-checked snapshots, source provenance, REST/MCP status.
 - v2.5: typed entities and explicit evidence-backed relationships, bounded GraphRAG traversal, graph inspection REST/MCP/CLI, synthetic multi-hop benchmark.
 - v2.6: native/scanned PDF, OCR images, native tables, opt-in local vision descriptions, media provenance, atomic snapshots and REST/MCP status.
-- Future: graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
+- v2.7: opt-in tenant/principal RBAC, exact document/table ACLs, model eligibility and screening, local-only governed retrieval, mandatory authorization audit.
+- Future: OIDC, row/column policies, identity/ACL replication, graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.6 adiciona ingestão multimodal, OCR, tabelas e descrições visuais opcionais com proveniência, mantendo GraphRAG da v2.5, ingestão corporativa da v2.4, Text-to-SQL da v2.3 e RAG avançado da v2.2. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.7 adiciona políticas de identidade, RBAC, ACLs por documento e tabela, isolamento lógico por cliente, controle de processamento por LLM e auditoria obrigatória no modo governado, mantendo as capacidades das versões anteriores. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.

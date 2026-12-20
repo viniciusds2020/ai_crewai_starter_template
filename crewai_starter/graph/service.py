@@ -45,6 +45,8 @@ def citation(chunk):
                              locator=chunk.locator, source=chunk.source, media=chunk.media)
 
 def query_graph(request: GraphRequest) -> GraphResult:
+    from ..governance.policy import assert_action
+    assert_action("graph")
     load_dotenv(Path.cwd() / ".env", override=False)
     directory = Path(os.getenv("STARTER_KNOWLEDGE_DIR", "knowledge"))
     chunks = [c for c in build_chunks(directory) if request.profile is None or c.profile == request.profile]

@@ -41,7 +41,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                         initialized = await session.initialize()
                         self.assertEqual(initialized.serverInfo.name, "crewai-starter")
                         listed = await session.list_tools()
-                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session", "get_enterprise_status", "query_knowledge_graph", "get_multimodal_status", "get_data_catalog", "query_structured_data"])
+                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session", "get_enterprise_status", "query_knowledge_graph", "get_multimodal_status", "query_knowledge", "get_governance_identity", "get_governance_audit", "get_data_catalog", "query_structured_data"])
                         snapshot = await session.call_tool("get_enterprise_status", {})
                         self.assertFalse(snapshot.isError)
                         self.assertEqual(snapshot.structuredContent["state"], "disabled")
@@ -86,6 +86,42 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             output = logs.read()
             self.assertIn("synthetic stdout log", output)
             self.assertIn("synthetic fd log", output)
+
+
+    async def test_governed_real_stdio_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            key_a="a"*40
+            key_b="b"*40
+            key_audit="c"*40
+            params=StdioServerParameters(
+                command=sys.executable,args=["-m","crewai_starter.mcp_server"],
+                cwd=str(Path(__file__).resolve().parents[1]),
+                env={
+                    "STARTER_GOVERNANCE_MODE":"enforced",
+                    "STARTER_GOVERNANCE_POLICY":"examples/governance/policy.yaml",
+                    "STARTER_GOVERNANCE_AUDIT":str(Path(tmp)/"audit.sqlite3"),
+                    "STARTER_GOVERNANCE_MCP_KEY":key_b,
+                    "STARTER_PRINCIPAL_ALPHA":key_a,
+                    "STARTER_PRINCIPAL_BETA":key_b,
+                    "STARTER_PRINCIPAL_AUDITOR":key_audit,
+                    "STARTER_KNOWLEDGE_DIR":"examples/governance/knowledge",
+                    "STARTER_ENTERPRISE_SNAPSHOT":"","STARTER_MULTIMODAL_SNAPSHOT":"",
+                })
+            with tempfile.TemporaryFile(mode="w+") as logs:
+                with anyio.fail_after(30):
+                    async with stdio_client(params,errlog=logs) as (read,write):
+                        async with ClientSession(read,write) as session:
+                            await session.initialize()
+                            identity=await session.call_tool("get_governance_identity",{})
+                            self.assertFalse(identity.isError)
+                            self.assertEqual(identity.structuredContent["tenant"],"beta")
+                            result=await session.call_tool("query_knowledge",{"topic":"Queue"})
+                            self.assertFalse(result.isError)
+                            self.assertEqual([h["document"] for h in result.structuredContent["hits"]],["local/beta.md"])
+                            denied=await session.call_tool("get_data_catalog",{})
+                            self.assertTrue(denied.isError)
+                            memory=await session.call_tool("create_memory_session",{})
+                            self.assertTrue(memory.isError)
 
 
 if __name__ == "__main__":

@@ -131,6 +131,12 @@ def run_article_flow(
     knowledge_profile: ProfileSelector | None = None, knowledge_strategy: Strategy = "search",
 ) -> Article:
     """Run a fresh flow; only a successfully validated article may be exported."""
+    from .governance.policy import assert_action, screen_model, GovernanceError
+    access = assert_action("generate")
+    if access:
+        if not use_knowledge or memory_notes is not None or verbose:
+            raise GovernanceError(403, "Governed generation requires knowledge mode, without memory or verbose logging.")
+        screen_model(topic)
     if not use_knowledge and (knowledge_profile is not None or knowledge_strategy != "search"):
         raise ConfigurationError("Knowledge options require use_knowledge.")
     if not topic.strip():
@@ -153,6 +159,8 @@ def run_article_flow(
                 metrics["starter.route_method"] = state.retrieval.route.method
                 metrics["starter.route_profile"] = state.retrieval.route.profile or "all"
                 metrics["starter.route_strategy"] = state.retrieval.route.strategy
+    if access and state.retrieval:
+        screen_model(state.retrieval.knowledge_json(), *(h.excerpt for h in state.retrieval.knowledge))
     flow = ArticleFlow(initial_state=state, tracing=False, suppress_flow_events=True)
     flow.kickoff()
     final = flow.state

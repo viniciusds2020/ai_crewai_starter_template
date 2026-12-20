@@ -4,6 +4,7 @@ from ..chunking import PROFILES
 from ..settings import ConfigurationError
 from .service import GraphRequest, query_graph
 from pydantic import ValidationError
+from ..governance.policy import cli_authorize
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -13,7 +14,8 @@ def main():
     parser.add_argument("--limit", type=int, default=10)
     args = parser.parse_args()
     try:
-        result = query_graph(GraphRequest.model_validate(vars(args)))
+        with cli_authorize("graph"):
+            result = query_graph(GraphRequest.model_validate(vars(args)))
         print(result.model_dump_json(indent=2))
     except (ValidationError, ConfigurationError):
         parser.exit(2, "Invalid graph request or unavailable knowledge corpus.\n")

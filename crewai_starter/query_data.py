@@ -3,6 +3,7 @@ import argparse
 from pydantic import ValidationError
 from .structured.contracts import DataRequest
 from .structured.service import DataError, get_catalog, query_data
+from .governance.policy import cli_authorize, GovernanceError
 
 
 def main():
@@ -15,13 +16,16 @@ def main():
     parser.add_argument("--max-rows",type=int,default=100)
     args=parser.parse_args()
     try:
-        if args.catalog:
-            result=get_catalog()
-        else:
-            result=query_data(DataRequest(sql=args.sql,question=args.question,tables=args.table,max_rows=args.max_rows))
-        print(result.model_dump_json(indent=2))
+        with cli_authorize("catalog" if args.catalog else "data_query"):
+            if args.catalog:
+                result=get_catalog()
+            else:
+                result=query_data(DataRequest(sql=args.sql,question=args.question,tables=args.table,max_rows=args.max_rows))
+            print(result.model_dump_json(indent=2))
     except ValidationError:
         parser.exit(2,"Invalid structured data request.\n")
+    except GovernanceError as exc:
+        parser.exit(2,str(exc)+"\n")
     except DataError as exc:
         parser.exit(2,f"{exc.code}: {exc}\n")
 

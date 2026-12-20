@@ -50,6 +50,9 @@ class Trace:
 
 
 def _enabled():
+    from .governance.policy import enabled
+    if enabled():
+        return False
     load_dotenv(Path.cwd() / ".env", override=False)
     return os.getenv("STARTER_TELEMETRY", "false").lower() == "true"
 

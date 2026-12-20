@@ -11,6 +11,7 @@ from typing import Literal, get_args
 from zipfile import ZipFile
 
 from .settings import ConfigurationError
+from .governance.policy import document_allowed, assert_action
 from .enterprise.contracts import SourceRef
 from .enterprise.snapshot import load_documents
 from .multimodal.contracts import MediaRef
@@ -64,6 +65,8 @@ def _files(root):
             if path.suffix.lower() in {".csv", ".sqlite", ".db"} and profile != "structured":
                 continue
             if path.suffix.lower() == ".jsonl" and profile not in SOCIAL | {"structured"}:
+                continue
+            if not document_allowed("local/"+path.relative_to(root).as_posix()):
                 continue
             count += 1
             if count > MAX_FILES:
@@ -225,6 +228,7 @@ def _records(path, profile):
 
 
 def build_chunks(root: Path) -> list[Chunk]:
+    access = assert_action("knowledge","graph","generate")
     result = []
     def add(chunk):
         if not re.search(r"\w", chunk.excerpt):
@@ -234,12 +238,18 @@ def build_chunks(root: Path) -> list[Chunk]:
             raise ConfigurationError("Knowledge directory exceeds the chunk limit.")
     try:
         remote = load_documents()
+        remote_available = bool(remote)
+        remote = [doc for doc in remote if document_allowed(f"enterprise/{doc.source.provider}/{doc.source.alias}.md")]
         multimodal = load_media_documents()
-        local = list(_files(root)) if root.exists() or not (remote or multimodal) else []
+        media_available = bool(multimodal)
+        multimodal = [doc for doc in multimodal if document_allowed(f"multimodal/{doc.alias}.md")]
+        local = list(_files(root)) if root.exists() or not (remote_available or media_available) else []
         if len(local) + len(remote) + len(multimodal) > MAX_FILES:
             raise ConfigurationError("Combined knowledge exceeds the file limit.")
         for path, profile in local:
             name = path.relative_to(root).as_posix()
+            if access:
+                name = "local/" + name
             if path.suffix.lower() in {".csv", ".jsonl", ".sqlite", ".db"}:
                 for count, (locator, row) in enumerate(_records(path, profile), 1):
                     if count > MAX_ROWS:

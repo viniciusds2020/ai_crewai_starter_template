@@ -5,6 +5,7 @@ from .chunking import PROFILES
 from .knowledge import retrieve_knowledge
 from .settings import ConfigurationError
 from .routing import resolve_route
+from .governance.policy import cli_authorize
 
 
 def main():
@@ -16,11 +17,12 @@ def main():
     parser.add_argument("--show-route", action="store_true")
     args = parser.parse_args()
     try:
-        route = resolve_route(args.topic, args.profile, args.strategy)
-        limit = args.limit if args.limit is not None else (20 if route.strategy == "summary" else 4)
-        if route.strategy != "summary" and limit > 5:
-            parser.error("Search and overview permit at most five hits.")
-        results = retrieve_knowledge(args.topic, limit=limit, profile=route.profile, strategy=route.strategy)
+        with cli_authorize("knowledge"):
+            route = resolve_route(args.topic, args.profile, args.strategy)
+            limit = args.limit if args.limit is not None else (20 if route.strategy == "summary" else 4)
+            if route.strategy != "summary" and limit > 5:
+                parser.error("Search and overview permit at most five hits.")
+            results = retrieve_knowledge(args.topic, limit=limit, profile=route.profile, strategy=route.strategy)
     except ConfigurationError as exc:
         parser.exit(2, str(exc) + "\n")
     hits = [hit.model_dump() for hit in results]

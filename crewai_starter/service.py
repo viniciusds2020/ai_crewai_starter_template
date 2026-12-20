@@ -6,13 +6,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from .schemas import Article
 from .settings import ConfigurationError
+from .governance.policy import GovernanceError, assert_action
 from .memory import MemorySessionError, SessionToken, memory_store
 from .chunking import Strategy
 from .routing import ProfileSelector
 
-VERSION = "2.6.0"
-ErrorCode = Literal["configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
+VERSION = "2.7.0"
+ErrorCode = Literal["forbidden", "configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
+    "forbidden": "Operation not permitted by governance policy.",
     "configuration": "The service is not configured. Check server-side settings.",
     "busy": "The service is busy; try again later.",
     "invalid_article": "The crew did not produce a valid article.",
@@ -67,6 +69,8 @@ def _run_flow(request: ArticleRequest) -> Article:
             request.topic, max_attempts=request.max_attempts,
             require_sources=request.require_sources, **kwargs,
         )
+    except GovernanceError:
+        raise ServiceError("forbidden") from None
     except MemorySessionError:
         raise ServiceError("memory_session") from None
     except ConfigurationError:
@@ -77,6 +81,9 @@ def _run_flow(request: ArticleRequest) -> Article:
 
 def generate_article(request: ArticleRequest) -> Article:
     """Shared synchronous, bounded service; callers run it outside async event loops."""
+    access = assert_action("generate")
+    if access and (not request.use_knowledge or request.memory_session is not None):
+        raise ServiceError("forbidden")
     if not _slots.acquire(blocking=False):
         raise ServiceError("busy")
     try:

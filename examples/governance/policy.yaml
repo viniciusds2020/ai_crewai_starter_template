@@ -1,0 +1,33 @@
+# Synthetic example. No actual credentials; each identity uses a distinct secret.
+version: 1
+tenants:
+  - id: alpha
+    allow_model_processing: false
+    documents:
+      - resource: local/alpha.md
+        roles: [reader]
+        classification: internal
+        model_allowed: false
+    tables:
+      - resource: sales
+        roles: [analyst]
+        classification: internal
+  - id: beta
+    allow_model_processing: false
+    documents:
+      - resource: local/beta.md
+        roles: [reader]
+        classification: internal
+principals:
+  - id: alice
+    tenant: alpha
+    key_env: STARTER_PRINCIPAL_ALPHA
+    roles: [reader, analyst]
+  - id: bob
+    tenant: beta
+    key_env: STARTER_PRINCIPAL_BETA
+    roles: [reader]
+  - id: alpha-auditor
+    tenant: alpha
+    key_env: STARTER_PRINCIPAL_AUDITOR
+    roles: [auditor]

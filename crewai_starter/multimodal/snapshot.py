@@ -164,6 +164,8 @@ def load_documents():
     return snapshot.documents
 
 def status():
+    from ..governance.policy import assert_action
+    assert_action("status_global","ingest")
     load_dotenv(Path.cwd()/".env",override=False)
     path=_path()
     if path is None:
@@ -177,7 +179,11 @@ def status():
         return MultimodalStatus(state="unavailable")
 
 def sync(config_path: Path, output_path: Path, *, transport=None):
+    from ..governance.policy import assert_action
+    access=assert_action("ingest")
     config=read_config(config_path)
+    if access and any(entry.vision for entry in config.documents):
+        raise ConfigurationError("Vision model ingestion is disabled in governed mode.")
     documents=[]
     for entry in config.documents:
         try:

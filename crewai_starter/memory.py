@@ -164,6 +164,8 @@ class ConfiguredMemoryStore:
         self.local = MemoryStore()
 
     def _store(self):
+        from .governance.policy import assert_action
+        assert_action("memory")
         from .storage import state_directory
         directory = state_directory()
         return PersistentMemoryStore(directory / "sessions.sqlite3") if directory else self.local
