@@ -28,3 +28,8 @@ my-blog.json
 # Private original media, configuration and extracted snapshots.
 /multimodal/
 /multimodal-snapshots/
+
+# Private governance policy and dedicated audit storage.
+/governance/
+/governance-audit/
+*.log

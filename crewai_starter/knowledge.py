@@ -10,6 +10,7 @@ import unicodedata
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 from .settings import ConfigurationError
+from .governance.policy import assert_action
 from .enterprise.contracts import SourceRef
 from .multimodal.contracts import MediaRef
 from .chunking import Profile, Strategy, PROFILES, Chunk, build_chunks, MAX_BYTES, MAX_FILES, MAX_CHUNKS
@@ -162,17 +163,20 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
 
     load_dotenv(dotenv_path=Path.cwd() / ".env", override=False)
     directory = directory if directory is not None else Path(os.getenv("STARTER_KNOWLEDGE_DIR", "knowledge"))
+    access = assert_action("knowledge","generate")
     decision = resolve_route(topic, profile, strategy)
     profile, strategy = decision.profile, decision.strategy
     if not 1 <= limit <= (20 if strategy == "summary" else 5):
         raise ValueError("Knowledge hit limit must be 1–5 (1–20 for summaries).")
     if profile is not None and profile not in PROFILES or strategy not in {"search", "overview", "summary", "graph"}:
         raise ConfigurationError("Unknown knowledge profile or strategy.")
-    mode = os.getenv("STARTER_RETRIEVAL_MODE", "lexical")
+    mode = "bm25" if access else os.getenv("STARTER_RETRIEVAL_MODE", "lexical")
     if mode not in {"lexical", "semantic", "bm25", "hybrid"}:
         raise ConfigurationError("Retrieval mode must be lexical, semantic, bm25 or hybrid.")
     chunks = build_chunks(directory)
     if not chunks:
+        if access:
+            return []
         raise ConfigurationError("No readable knowledge chunks were found.")
     all_chunks = dict(enumerate(chunks, 1))
     eligible = {i: chunk for i, chunk in all_chunks.items() if profile is None or chunk.profile == profile}
@@ -197,7 +201,7 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
                 graph_hits.append(hit)
         if len(graph_hits) >= limit:
             return graph_hits
-    options = RetrievalOptions.from_env()
+    options = RetrievalOptions() if access else RetrievalOptions.from_env()
     with observe("chunk-units", **{"starter.chunking": options.chunking,
                                   "starter.parent_child": options.parent_child}) as metrics:
         units = build_units(chunks, options)

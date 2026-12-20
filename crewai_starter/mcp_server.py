@@ -23,6 +23,10 @@ from .settings import ConfigurationError
 from .multimodal.contracts import MultimodalStatus
 from .multimodal.snapshot import status as multimodal_status
 
+from .governance.policy import enabled, authorize, GovernanceError, identity
+from .governance.audit import summary as audit_summary
+from .governance.knowledge_service import KnowledgeRequest,KnowledgeResult,query_knowledge
+
 server = Server(
     "crewai-starter", version=VERSION,
     instructions="Generate research-based articles with CrewAI. Output requires human review.",
@@ -60,6 +64,13 @@ async def list_tools() -> list[types.Tool]:
                    inputSchema={"type":"object","properties":{},"additionalProperties":False},
                    outputSchema=MultimodalStatus.model_json_schema(),
                    annotations=types.ToolAnnotations(readOnlyHint=True,openWorldHint=False)),
+        types.Tool(name="query_knowledge",description="Search authorized local knowledge with original citations.",
+                   inputSchema=KnowledgeRequest.model_json_schema(),outputSchema=KnowledgeResult.model_json_schema(),
+                   annotations=types.ToolAnnotations(readOnlyHint=True,openWorldHint=False)),
+        types.Tool(name="get_governance_identity",description="Inspect authenticated principal and role capabilities.",
+                   inputSchema={"type":"object","properties":{},"additionalProperties":False}),
+        types.Tool(name="get_governance_audit",description="Inspect authorization decision counts for the authenticated tenant.",
+                   inputSchema={"type":"object","properties":{},"additionalProperties":False}),
         types.Tool(name="get_data_catalog", description="List approved structured tables and column metadata; no data rows.",
                    inputSchema={"type":"object","properties":{},"additionalProperties":False},
                    outputSchema=DataCatalog.model_json_schema(),
@@ -76,8 +87,40 @@ def _error(message: str) -> types.CallToolResult:
     )
 
 
+_ACTIONS={
+    "generate_article":"generate","create_memory_session":"memory","forget_memory_session":"memory",
+    "get_enterprise_status":"status_global","get_multimodal_status":"status_global",
+    "query_knowledge_graph":"graph","query_knowledge":"knowledge","get_data_catalog":"catalog",
+    "query_structured_data":"data_query","get_governance_identity":"identity","get_governance_audit":"audit",
+}
+
 @server.call_tool(validate_input=False)
 async def call_tool(name: str, arguments: dict):
+    try:
+        enabled()  # load .env before resolving the process identity
+        with authorize(os.getenv("STARTER_GOVERNANCE_MCP_KEY"),_ACTIONS.get(name,"unknown")):
+            return await _dispatch_tool(name,arguments)
+    except GovernanceError as exc:
+        return _error(str(exc))
+
+async def _dispatch_tool(name: str, arguments: dict):
+    if name in {"get_governance_identity","get_governance_audit"}:
+        if arguments:
+            return _error("Invalid governance request.")
+        result=await anyio.to_thread.run_sync(identity if name=="get_governance_identity" else audit_summary)
+        return result
+    if name=="query_knowledge":
+        try:
+            request=KnowledgeRequest.model_validate(arguments)
+            result=await anyio.to_thread.run_sync(query_knowledge,request)
+            return result.model_dump(mode="json")
+        except ValidationError:
+            return _error("Invalid knowledge request.")
+        except GovernanceError:
+            raise
+        except ConfigurationError:
+            return _error("Knowledge corpus unavailable.")
+
     if name == "get_multimodal_status":
         if arguments:
             return _error("Invalid multimodal status request.")

@@ -112,7 +112,8 @@ def resolve_route(topic: str, profile: ProfileSelector | None = None,
             raise ConfigurationError("Unknown knowledge profile.")
         return RouteDecision(profile=profile, strategy=strategy, method="explicit")
     load_dotenv(Path.cwd() / ".env", override=False)
-    mode = os.getenv("STARTER_ROUTER_MODE", "rules")
+    from .governance.policy import current
+    mode = "rules" if current() else os.getenv("STARTER_ROUTER_MODE", "rules")
     if mode not in {"rules", "crewai"}:
         raise ConfigurationError("Router mode must be rules or crewai.")
     method = mode

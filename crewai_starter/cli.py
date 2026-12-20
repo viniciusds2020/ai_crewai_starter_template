@@ -7,6 +7,7 @@ from .configuration import DEFAULT_CONFIG_DIR
 from .flow import FlowExecutionError, run_article_flow
 from .settings import ConfigurationError
 from .chunking import PROFILES
+from .governance.policy import cli_authorize
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,16 +34,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.output.exists():
         parser.error("--output already exists; choose a different file name")
     try:
-        article = run_article_flow(
-            args.topic.strip(), verbose=args.verbose, config_dir=args.config_dir,
-            max_attempts=args.max_attempts, require_sources=args.require_sources,
-            **({"use_knowledge": True} if args.use_knowledge else {}),
-            **({"knowledge_profile": args.knowledge_profile} if args.knowledge_profile else {}),
-            **({"knowledge_strategy": args.knowledge_strategy} if args.knowledge_strategy != "search" else {}),
-        )
-        content = article.model_dump_json(indent=2) + "\n" if extension == ".json" else article.to_markdown()
-        with args.output.open("x", encoding="utf-8") as output:
-            output.write(content)
+        with cli_authorize("generate"):
+            article = run_article_flow(
+                args.topic.strip(), verbose=args.verbose, config_dir=args.config_dir,
+                max_attempts=args.max_attempts, require_sources=args.require_sources,
+                **({"use_knowledge": True} if args.use_knowledge else {}),
+                **({"knowledge_profile": args.knowledge_profile} if args.knowledge_profile else {}),
+                **({"knowledge_strategy": args.knowledge_strategy} if args.knowledge_strategy != "search" else {}),
+            )
+            content = article.model_dump_json(indent=2) + "\n" if extension == ".json" else article.to_markdown()
+            with args.output.open("x", encoding="utf-8") as output:
+                output.write(content)
     except ConfigurationError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2

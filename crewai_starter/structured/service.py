@@ -14,6 +14,7 @@ from .sql_guard import InvalidSQL, validate_sql
 from .planner import plan_sql
 from ..service import _slots
 from ..settings import ConfigurationError
+from ..governance.policy import assert_action, table_allowed, screen_model, GovernanceError
 from ..observability import observe, traced_operation
 
 QUERY_TIMEOUT=8
@@ -89,9 +90,11 @@ def _execute(db,sql,max_rows):
 
 
 def get_catalog(path=None):
+    assert_action("catalog")
     if not _slots.acquire(blocking=False): raise DataError("busy")
     try:
         root,spec=read_catalog(path)
+        spec=spec.model_copy(update={"tables":[t for t in spec.tables if table_allowed(t.name)]})
         metadata=dbt_metadata(root,spec)
         return describe(spec.tables,metadata)
     except DataError: raise
@@ -108,15 +111,20 @@ def describe(tables,metadata):
 
 @traced_operation("structured-flow")
 def query_data(request:DataRequest,path=None):
+    access=assert_action("data_query")
+    if request.question is not None:
+        screen_model(request.question)
     if not _slots.acquire(blocking=False): raise DataError("busy")
     try:
         try:
             root,spec=read_catalog(path)
+            spec=spec.model_copy(update={"tables":[t for t in spec.tables if table_allowed(t.name,model=request.question is not None)]})
             candidates=selected_tables(spec,request.tables)
             metadata=dbt_metadata(root,spec)
             catalog=describe(candidates,metadata)
             sql=request.sql
             if request.question is not None:
+                screen_model(catalog.model_dump_json())
                 try:
                     sql=plan_sql(request.question,catalog)
                 except Exception:
@@ -137,6 +145,7 @@ def query_data(request:DataRequest,path=None):
                     return DataResult(sql=canonical,columns=columns,rows=rows,row_count=len(rows),truncated=truncated,
                                       tables=actual.tables,mode="text_to_sql" if request.question is not None else "sql")
         except DataError: raise
+        except GovernanceError: raise
         except ConfigurationError: raise DataError("configuration") from None
         except InvalidSQL: raise DataError("invalid_sql") from None
         except Exception: raise DataError("query_failed") from None

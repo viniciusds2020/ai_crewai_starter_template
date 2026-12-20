@@ -48,6 +48,8 @@ def load_documents():
     return snapshot.documents
 
 def status():
+    from ..governance.policy import assert_action
+    assert_action("status_global","ingest")
     path = _path()
     if path is None:
         return EnterpriseStatus(state="disabled")
@@ -60,6 +62,8 @@ def status():
         return EnterpriseStatus(state="unavailable")
 
 def sync(config_path: Path, output_path: Path, *, transport=None):
+    from ..governance.policy import assert_action
+    assert_action("ingest")
     config = read_config(config_path)
     documents = []
     # No shared cookies, auth or redirects across source boundaries.

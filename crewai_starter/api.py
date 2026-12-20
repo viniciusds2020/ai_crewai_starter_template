@@ -24,9 +24,22 @@ from .settings import ConfigurationError
 from .multimodal.contracts import MultimodalStatus
 from .multimodal.snapshot import status as multimodal_status
 
+from .governance.policy import enabled, authorize, GovernanceError, identity
+from .governance.audit import summary as audit_summary
+from .governance.knowledge_service import KnowledgeRequest, KnowledgeResult, query_knowledge
+
+_ACTIONS = {
+    "/v1/articles":"generate",
+    "/v1/memory/sessions":"memory", "/v1/memory/sessions/forget":"memory",
+    "/v1/data/catalog":"catalog", "/v1/data/query":"data_query",
+    "/v1/graph/query":"graph", "/v1/knowledge/query":"knowledge",
+    "/v1/enterprise/status":"status_global", "/v1/multimodal/status":"status_global",
+    "/v1/governance/identity":"identity", "/v1/governance/audit":"audit",
+}
+
 security = APIKeyHeader(name="X-API-Key", auto_error=False)
 _STATUS = {
-    "configuration": 503, "busy": 429,
+    "forbidden": 403, "configuration": 503, "busy": 429,
     "invalid_article": 502, "missing_sources": 502, "execution": 502, "memory_session": 404,
 }
 
@@ -40,11 +53,21 @@ def create_app(api_key: str | None = None) -> FastAPI:
 
     app = FastAPI(title="CrewAI Starter Template API", version=VERSION)
 
-    def require_key(provided: str | None = Depends(security)) -> None:
-        if len(key) < 32 or key == "your_local_service_key_here":
-            raise HTTPException(503, detail="Service API key is not configured.")
-        if not provided or not compare_digest(provided.encode(), key.encode()):
-            raise HTTPException(401, detail="Invalid or missing service API key.")
+    async def require_key(request: Request, provided: str | None = Depends(security)):
+        # Async yield dependency sets ContextVar in the request context. FastAPI
+        # copies it to synchronous endpoint workers, then resets it on exit.
+        try:
+            if enabled():
+                with authorize(provided, _ACTIONS.get(request.url.path, "unknown")):
+                    yield
+            else:
+                if len(key) < 32 or key == "your_local_service_key_here":
+                    raise HTTPException(503, detail="Service API key is not configured.")
+                if not provided or not compare_digest(provided.encode(), key.encode()):
+                    raise HTTPException(401, detail="Invalid or missing service API key.")
+                yield
+        except GovernanceError as exc:
+            raise HTTPException(exc.status, detail=str(exc)) from None
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_: Request, __: RequestValidationError):
@@ -127,6 +150,24 @@ def create_app(api_key: str | None = None) -> FastAPI:
              dependencies=[Depends(require_key)])
     def get_multimodal_status():
         return multimodal_status()
+
+    @app.post("/v1/knowledge/query",response_model=KnowledgeResult,tags=["knowledge"],
+              dependencies=[Depends(require_key)])
+    def knowledge_query(request:KnowledgeRequest):
+        try:
+            return query_knowledge(request)
+        except GovernanceError:
+            raise
+        except ConfigurationError:
+            raise HTTPException(503,detail="Knowledge corpus unavailable.") from None
+
+    @app.get("/v1/governance/identity",tags=["governance"],dependencies=[Depends(require_key)])
+    def get_identity():
+        return identity()
+
+    @app.get("/v1/governance/audit",tags=["governance"],dependencies=[Depends(require_key)])
+    def get_audit():
+        return audit_summary()
 
     return app
 
