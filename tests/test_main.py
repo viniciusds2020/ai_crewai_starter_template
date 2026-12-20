@@ -145,7 +145,7 @@ class CrewWiringTests(unittest.TestCase):
 
 
 class CLITests(unittest.TestCase):
-    @patch("crewai_starter.cli.run_article")
+    @patch("crewai_starter.cli.run_article_flow")
     def test_writes_markdown(self, run):
         run.return_value = sample_article()
         with tempfile.TemporaryDirectory() as folder:
@@ -153,16 +153,17 @@ class CLITests(unittest.TestCase):
             self.assertEqual(cli.main(["--topic", "AI architecture", "--output", str(path)]), 0)
             self.assertIn("# AI architecture", path.read_text())
 
-    @patch("crewai_starter.cli.run_article")
+    @patch("crewai_starter.cli.run_article_flow")
     def test_writes_json_and_passes_config(self, run):
         run.return_value = sample_article()
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "article.json"
             self.assertEqual(cli.main(["--topic", "AI", "--output", str(path), "--config-dir", folder]), 0)
             self.assertEqual(Article.model_validate_json(path.read_text()), sample_article())
-            run.assert_called_once_with("AI", verbose=False, config_dir=Path(folder))
+            run.assert_called_once_with("AI", verbose=False, config_dir=Path(folder),
+                                        max_attempts=2, require_sources=False)
 
-    @patch("crewai_starter.cli.run_article")
+    @patch("crewai_starter.cli.run_article_flow")
     def test_existing_output_protected(self, run):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "article.md"
@@ -173,14 +174,14 @@ class CLITests(unittest.TestCase):
             self.assertEqual(path.read_text(), "keep")
             run.assert_not_called()
 
-    @patch("crewai_starter.cli.run_article", side_effect=settings.ConfigurationError("Missing key"))
+    @patch("crewai_starter.cli.run_article_flow", side_effect=settings.ConfigurationError("Missing key"))
     def test_configuration_failure(self, _):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "article.md"
             self.assertEqual(cli.main(["--output", str(path)]), 2)
             self.assertFalse(path.exists())
 
-    @patch("crewai_starter.cli.run_article", side_effect=RuntimeError("Invalid output"))
+    @patch("crewai_starter.cli.run_article_flow", side_effect=RuntimeError("Invalid output"))
     def test_execution_failure(self, _):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "article.json"

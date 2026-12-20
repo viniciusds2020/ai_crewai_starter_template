@@ -1,25 +1,22 @@
-# CrewAI Starter Template — v1.1
+# CrewAI Starter Template — v1.2
 
-A modular Python starter for building sequential multi-agent workflows with **CrewAI** and **Groq**. Created by Data-Flow LTDA.
+A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
 ## Architecture
 
 ```mermaid
-flowchart LR
-    A[Topic] --> B[CrewAI Researcher]
-    B --> C[ResearchReport contract]
-    C --> D[CrewAI Writer]
-    D --> E[Article contract]
-    E --> F[Markdown]
-    E --> G[JSON]
-    H[agents.yaml and tasks.yaml] --> B
-    H --> D
-    B --> I[Web search]
-    B --> J[Groq LLM]
-    D --> J
+flowchart TD
+    A[CLI or Python] --> B[Initialize typed Flow state]
+    B --> C[Run YAML-driven Crew]
+    C --> D[Researcher and Writer]
+    D --> E[Validate Article and source policy]
+    E --> F{Route}
+    F -->|Accepted| G[Markdown or JSON]
+    F -->|Retryable and attempts remain| C
+    F -->|Rejected or exhausted| H[Terminal failure]
 ```
 
-The researcher uses a bounded web-search tool. The writer consumes the research context. CrewAI tasks request Pydantic outputs; the CLI refuses to export a final result without a validated Article. Schema validation verifies structure, not the truth or reliability of claims and citations.
+CrewAI Flows orchestrates the original sequential Crew. The researcher uses a bounded web-search tool and the writer consumes research context. The final Pydantic Article is revalidated before export. Schema validation checks structure, not the truth or reliability of claims and citations.
 
 ## Installation
 
@@ -40,7 +37,30 @@ python main.py --topic "AI in finance" --output my-blog.md
 python main.py --topic "AI architecture" --output my-blog.json
 ```
 
-Markdown and JSON are different representations of the same Article schema (each command runs the crew again). Files are not overwritten. Use an existing directory for the output. Store private generated reports in the ignored `outputs/` directory. Enable `--verbose` only for local debugging.
+Markdown and JSON are different representations of the same Article schema (each command runs the crew again). The CLI now runs the native CrewAI Flow by default. Files are not overwritten. Use an existing directory for the output. Store private generated reports in the ignored `outputs/` directory. Enable `--verbose` only for local debugging.
+
+## Flow policies
+
+```bash
+python main.py --topic "Agentic AI" --output outputs/article.json --require-sources --max-attempts 3
+```
+
+Create the output directory first. The maximum number of crew attempts is 2 by default (1–3 configurable). A retry runs the whole crew again, so it can incur additional provider costs. Only invalid structured outputs and, when enabled, missing sources are retried. Configuration and other execution failures stop without flow-level retries. No invalid article is exported.
+
+`--require-sources` checks that at least one source is reported; it does not independently verify sources. By default, an empty source list is allowed as in v1.1.
+
+The Flow keeps typed in-memory state (topic, attempts, status, final article, and sanitized failure code). State is not durably persisted by this template; credentials and raw provider errors are not stored there. Native tracing is disabled in the Flow. Use a new Flow instance per run.
+
+For Python integration, use `run_article_flow`:
+
+```python
+from crewai_starter.flow import run_article_flow
+
+article = run_article_flow("Agentic AI", require_sources=True, max_attempts=2)
+print(article.to_markdown())
+```
+
+The existing `crewai_starter.crew.run_article` and `run` entry points remain available for direct Crew execution without Flow-level routing.
 
 ## Customize agents and tasks
 
@@ -78,11 +98,13 @@ crewai_starter/
   schemas.py
   tools.py
   crew.py
+  flow.py
   config/
     agents.yaml
     tasks.yaml
 tests/
   test_main.py
+  test_flow.py
 ```
 
 ## Tests
@@ -91,7 +113,7 @@ tests/
 python -m unittest discover -s tests -v
 ```
 
-Tests cover real CrewAI construction without provider calls, YAML validation, output schemas, mocked searches and CLI file generation. No real API key is required for tests. A live end-to-end run requires a valid Groq key and network access.
+Tests cover real CrewAI construction and native Flow routing without provider calls, YAML validation, output schemas, mocked searches, bounded retries, terminal failures and CLI file generation. No real API key is required for tests. A live end-to-end run requires a valid Groq key and network access.
 
 ## Security and privacy
 
@@ -105,9 +127,9 @@ Tests cover real CrewAI construction without provider calls, YAML validation, ou
 
 - v1.0: native CrewAI integration, pinned direct dependencies, CLI and tests.
 - v1.1: declarative YAML, modular architecture, Pydantic contracts and JSON export.
-- v1.2: CrewAI Flows.
+- v1.2: native CrewAI Flows, typed state, conditional routing and bounded retries.
 - Future: API, knowledge, memory, observability and deployment.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. Os testes automatizados não exigem credenciais reais.
