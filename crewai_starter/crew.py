@@ -5,6 +5,7 @@ from pathlib import Path
 from .configuration import DEFAULT_CONFIG_DIR, load_definition
 from .schemas import Article, ResearchReport
 from .retrieval import RetrievalContext
+from .knowledge import verified_citations
 from .settings import ConfigurationError, Settings
 from .tools import build_tools
 from .observability import observe, record_usage
@@ -66,7 +67,11 @@ def run_article(
             topic, verbose=verbose, config_dir=config_dir, private_mode=context.restricted,
         ).kickoff(inputs={
             "topic": topic.strip(),
-            "context_mode": "local context only; web tools disabled" if context.restricted else "public web",
+            "context_mode": ("local context only; web tools disabled; overview sampling, partial coverage"
+                             if context.strategy == "overview" else
+                             "local context only; web tools disabled; extractive section summary, bounded coverage"
+                             if context.strategy == "summary" else
+                             "local context only; web tools disabled" if context.restricted else "public web"),
             "knowledge_context": context.knowledge_json(),
             "memory_context": context.memory_json(),
         })
@@ -77,7 +82,8 @@ def run_article(
     allowed = {(hit.document, hit.chunk_id) for hit in context.knowledge}
     if any((ref.document, ref.chunk_id) not in allowed for ref in result.pydantic.knowledge_sources):
         raise InvalidArticleError("The article cited a local chunk that was not retrieved.")
-    return result.pydantic
+    return result.pydantic.model_copy(update={"knowledge_sources": verified_citations(
+        result.pydantic.knowledge_sources, context.knowledge)})
 
 
 def run(topic: str, *, verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR) -> str:

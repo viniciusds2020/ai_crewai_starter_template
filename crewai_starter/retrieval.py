@@ -3,12 +3,14 @@ import json
 from pydantic import BaseModel, Field
 from .knowledge import KnowledgeHit, retrieve_knowledge
 from .memory import MemoryNote
+from .chunking import Profile, Strategy
 
 
 class RetrievalContext(BaseModel):
     knowledge: list[KnowledgeHit] = Field(default_factory=list)
     memory: list[MemoryNote] = Field(default_factory=list)
     private_mode: bool = False
+    strategy: Strategy = "search"
 
     @property
     def restricted(self) -> bool:
@@ -22,7 +24,8 @@ class RetrievalContext(BaseModel):
 
 
 def prepare_context(topic: str, *, use_knowledge: bool = False,
-                    memory_notes: list[MemoryNote] | None = None) -> RetrievalContext:
-    hits = retrieve_knowledge(topic) if use_knowledge else []
+                    memory_notes: list[MemoryNote] | None = None,
+                    knowledge_profile: Profile | None = None, knowledge_strategy: Strategy = "search") -> RetrievalContext:
+    hits = retrieve_knowledge(topic, profile=knowledge_profile, strategy=knowledge_strategy, limit=20 if knowledge_strategy == 'summary' else 4) if use_knowledge else []
     return RetrievalContext(knowledge=hits, memory=memory_notes or [],
-                            private_mode=use_knowledge or memory_notes is not None)
+                            private_mode=use_knowledge or memory_notes is not None, strategy=knowledge_strategy)

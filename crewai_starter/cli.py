@@ -6,6 +6,7 @@ from pathlib import Path
 from .configuration import DEFAULT_CONFIG_DIR
 from .flow import FlowExecutionError, run_article_flow
 from .settings import ConfigurationError
+from .chunking import PROFILES
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -18,8 +19,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--require-sources", action="store_true",
                         help="Reject articles with no reported sources.")
     parser.add_argument("--use-knowledge", action="store_true", help="Retrieve local knowledge; disable public web search.")
+    parser.add_argument("--knowledge-profile", choices=PROFILES, help="Restrict retrieval to a curated source category.")
+    parser.add_argument("--knowledge-strategy", choices=["search", "overview", "summary"], default="search")
     parser.add_argument("--verbose", action="store_true", help="Enable detailed agent output.")
     args = parser.parse_args(argv)
+    if not args.use_knowledge and (args.knowledge_profile or args.knowledge_strategy != "search"):
+        parser.error("Knowledge options require --use-knowledge")
     if not args.topic.strip():
         parser.error("--topic must not be empty")
     extension = args.output.suffix.lower()
@@ -32,6 +37,8 @@ def main(argv: list[str] | None = None) -> int:
             args.topic.strip(), verbose=args.verbose, config_dir=args.config_dir,
             max_attempts=args.max_attempts, require_sources=args.require_sources,
             **({"use_knowledge": True} if args.use_knowledge else {}),
+            **({"knowledge_profile": args.knowledge_profile} if args.knowledge_profile else {}),
+            **({"knowledge_strategy": args.knowledge_strategy} if args.knowledge_strategy != "search" else {}),
         )
         content = article.model_dump_json(indent=2) + "\n" if extension == ".json" else article.to_markdown()
         with args.output.open("x", encoding="utf-8") as output:

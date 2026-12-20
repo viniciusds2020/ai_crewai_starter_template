@@ -32,7 +32,7 @@ class Article(Contract):
                         or "No sources reported.")
         if self.knowledge_sources:
             sections.extend(["## Local knowledge sources", "\n".join(
-                f"- {source.document} (chunk {source.chunk_id})" for source in self.knowledge_sources
+                f"- {source.document} (chunk {source.chunk_id})" + (f" — {source.locator}" if source.locator else "") + (f" — {source.section}" if source.section else "") for source in self.knowledge_sources
             )])
         if self.limitations:
             sections.extend(["## Limitations", "\n".join(f"- {item}" for item in self.limitations)])
