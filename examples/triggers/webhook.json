@@ -1,0 +1,13 @@
+{
+  "event_id": "invoice-demo-001",
+  "automation": {
+    "batch": {
+      "workflow": "invoice_reconciliation",
+      "records": [
+        {"record_id": "invoice-1", "expected_cents": 10000, "received_cents": 10000},
+        {"record_id": "invoice-2", "expected_cents": 5000, "received_cents": 4950}
+      ],
+      "tolerance_cents": 0
+    }
+  }
+}

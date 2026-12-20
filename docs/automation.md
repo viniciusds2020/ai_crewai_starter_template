@@ -106,8 +106,7 @@ not later worker activity.
 
 Hybrid requests create a new job on every eligible submission; do not replay
 automatically on an uncertain network response. Check the owned job list
-first. Idempotency keys, automated scheduling, webhooks, durable automation
-history and distributed execution are subsequent milestones.
+first. V3.2 adds [deterministic triggers](triggers.md) with durable history and event deduplication. Hybrid job idempotency and distributed execution remain separate milestones.
 
 ## Governance and deployment
 
@@ -122,9 +121,7 @@ history and distributed execution are subsequent milestones.
 - Keep credentials server-side; never include them in a batch or topic.
   The local queue is not encrypted and must not contain sensitive data.
 - No connector sends e-mails, calls ERP systems, posts invoices, or contacts
-  leads in this release. No scheduler/webhook listener or visual editor is
-  implemented. Use the authenticated API manually or a trusted external
-  caller; production-specific integrations belong to v3.2.
+  leads in this release. V3.2 provides a scheduler and authenticated JSON/CSV input adapters; see [triggers](triggers.md). No visual editor or outbound production connectors are implemented.
 - Do not expose unbounded request bodies publicly: configure reverse-proxy
   body and request-rate limits. The batch schema bounds record counts, but
   FastAPI still parses the HTTP body before validation.
