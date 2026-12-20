@@ -33,3 +33,7 @@ my-blog.json
 /governance/
 /governance-audit/
 *.log
+
+# Local evaluation artifact
+evaluation-report.json
+semantic-report.json
