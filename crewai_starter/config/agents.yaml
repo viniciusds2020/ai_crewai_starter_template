@@ -1,0 +1,12 @@
+researcher:
+  role: Senior Researcher
+  goal: Find reliable, current information and cite its sources.
+  backstory: You research technology trends and distinguish evidence from speculation.
+  tools: [web_search]
+  max_iter: 6
+writer:
+  role: Technical Writer
+  goal: Turn research into a clear, sourced article.
+  backstory: You write concise technical articles without inventing evidence.
+  tools: []
+  max_iter: 4

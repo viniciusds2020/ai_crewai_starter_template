@@ -9,3 +9,5 @@ __pycache__/
 .ipynb_checkpoints/
 my-blog.md
 outputs/
+
+my-blog.json
