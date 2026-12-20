@@ -94,7 +94,7 @@ def observe(name, **attrs):
         trace.add(name, started, status, attrs)
 
 
-def traced_flow(function):
+def _traced(function, root_name):
     @wraps(function)
     def wrapper(*args, **kwargs):
         if not _enabled():
@@ -111,7 +111,7 @@ def traced_flow(function):
             raise
         finally:
             attrs["starter.latency_ms"] = round((perf_counter() - timer) * 1000, 2)
-            trace.add("article-flow", started, status, attrs, root=True)
+            trace.add(root_name, started, status, attrs, root=True)
             _current.reset(token)
             _export(trace)
             summary = {"event": "starter_flow", "trace_id": trace.trace_id, "status": status,
@@ -124,6 +124,14 @@ def traced_flow(function):
                     summary[metric] = sum(float(v["doubleValue"]) if "doubleValue" in v else int(v["intValue"]) for v in values)
             print(json.dumps(summary), file=sys.stderr)
     return wrapper
+
+
+def traced_flow(function):
+    return _traced(function, "article-flow")
+
+
+def traced_operation(name):
+    return lambda function: _traced(function, name)
 
 
 def record_usage(attrs, usage):

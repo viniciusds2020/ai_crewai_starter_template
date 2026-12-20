@@ -5,11 +5,13 @@ services:
     environment:
       STARTER_STATE_DIR: /app/state
       STARTER_KNOWLEDGE_DIR: /app/knowledge
+      STARTER_DATA_CATALOG: /app/data/catalog.yaml
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - starter-state:/app/state
       - ./knowledge:/app/knowledge:ro
+      - ./data:/app/data:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:

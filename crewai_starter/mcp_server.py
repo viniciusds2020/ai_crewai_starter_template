@@ -11,6 +11,8 @@ from pydantic import ValidationError
 from .schemas import Article
 from .memory import MemorySession, MemorySessionRequest, MemoryForgotten, MemoryCapacityError, memory_store
 from .service import ArticleRequest, ServiceError, VERSION, generate_article
+from .structured.contracts import DataCatalog, DataRequest, DataResult
+from .structured.service import DataError, get_catalog, query_data
 
 server = Server(
     "crewai-starter", version=VERSION,
@@ -38,6 +40,13 @@ async def list_tools() -> list[types.Tool]:
         types.Tool(name="forget_memory_session", description="Delete a local memory session by its token.",
                    inputSchema=MemorySessionRequest.model_json_schema(),
                    outputSchema=MemoryForgotten.model_json_schema()),
+        types.Tool(name="get_data_catalog", description="List approved structured tables and column metadata; no data rows.",
+                   inputSchema={"type":"object","properties":{},"additionalProperties":False},
+                   outputSchema=DataCatalog.model_json_schema(),
+                   annotations=types.ToolAnnotations(readOnlyHint=True,openWorldHint=True)),
+        types.Tool(name="query_structured_data", description="Run a bounded analytical SELECT against approved snapshots, or plan SQL from a question using Groq.",
+                   inputSchema=DataRequest.model_json_schema(),outputSchema=DataResult.model_json_schema(),
+                   annotations=types.ToolAnnotations(readOnlyHint=True,openWorldHint=True)),
     ]
 
 
@@ -62,6 +71,22 @@ async def call_tool(name: str, arguments: dict):
         except ValidationError:
             return _error("Invalid session request.")
         return MemoryForgotten(forgotten=memory_store.forget(request.memory_session)).model_dump(mode="json")
+    if name in {"get_data_catalog","query_structured_data"}:
+        try:
+            if name == "get_data_catalog":
+                if arguments:
+                    return _error("Invalid catalog request.")
+                result = await anyio.to_thread.run_sync(get_catalog)
+            else:
+                request = DataRequest.model_validate(arguments)
+                result = await anyio.to_thread.run_sync(query_data,request)
+            return result.model_dump(mode="json")
+        except ValidationError:
+            return _error("Invalid structured request.")
+        except DataError as exc:
+            return _error(f"{exc.code}: {exc}")
+        except Exception:
+            return _error("Structured data request failed.")
     if name != TOOL_NAME:
         return _error("Unknown tool.")
     try:

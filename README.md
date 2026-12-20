@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v2.2
+# CrewAI Starter Template — v2.3
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -10,6 +10,11 @@ flowchart TD
     R[FastAPI REST] --> S[Shared Article Service]
     M[MCP stdio] --> S
     S --> B
+    R --> SD[Structured data service]
+    M --> SD
+    SD --> CAT[Approved catalog and tool-free SQL planner]
+    CAT --> AST[SQLGlot SELECT policy]
+    AST --> SNAP[Isolated DuckDB snapshot]
     B --> R2[Optional knowledge router]
     R2 --> K[Opt-in local RAG]
     K --> J[Profile-aware semantic or fixed chunks]
@@ -33,7 +38,7 @@ CrewAI Flows orchestrates the original sequential Crew. The researcher uses a bo
 
 ## Installation
 
-Python 3.11–3.13 is required for the v2.2 dependency set; Python 3.12 is recommended and tested.
+Python 3.11–3.13 is required for the v2.3 dependency set; Python 3.12 is recommended and tested.
 
 ```bash
 python -m venv .venv
@@ -397,6 +402,202 @@ The existing lexical synthetic benchmark remains credential-free even
 if advanced modes appear in .env. These checks do not measure real domain
 classification or retrieval quality, or validate live Groq/Ollama/TEI.
 
+## v2.3 — structured data knowledge engineering
+
+Structured analytics is a **separate service** from the existing document
+RAG and article-generation flow. The v2.1 structured RAG profile remains
+available for record retrieval; use this service for exact aggregates and
+approved joins rather than asking a language model to calculate from snippets.
+
+### Supported sources
+
+| Source | Adapter | Constraints |
+|---|---|---|
+| CSV | Python CSV | explicit headers, column allowlist and types |
+| Excel .xlsx | openpyxl | one approved sheet, cached values only; no formula execution |
+| Parquet | PyArrow | approved columns, bounded rows and decompressed size |
+| DuckDB .duckdb | read-only DuckDB connection | approved base table, no views or external access |
+| SQLite .sqlite | immutable read-only connection | checkpointed standalone base table snapshot |
+| PostgreSQL | optional psycopg client | fixed approved-column SELECT, read-only transaction, timeout |
+| SQL Server | optional pyodbc client | fixed approved-column SELECT TOP, timeout, SELECT-only account |
+| dbt manifest.json | metadata adapter | descriptions and approved model dependencies only; does not compile/run dbt |
+
+The operator owns the catalog and sources. A request cannot choose a file
+path, credentials, database address, schema or source SQL. File sources
+must be within the catalog directory, with symlinks and traversal rejected.
+Declare table aliases, columns and types explicitly. Catalog metadata may
+be inspected without loading source rows; `rows: null` means not read,
+not zero. Text-to-SQL planning also receives only metadata, not records.
+A validated query materializes only its referenced tables.
+
+### Quick start (no LLM needed)
+
+From the repo root, copy the synthetic fixture to the ignored runtime folder:
+
+```bash
+mkdir -p data
+cp -a examples/structured/. data/
+python -m crewai_starter.query_data --catalog
+python -m crewai_starter.query_data --sql "SELECT c.region, SUM(s.amount) AS revenue FROM sales s JOIN customers c ON s.customer_id=c.customer_id GROUP BY c.region ORDER BY revenue DESC"
+```
+
+On PowerShell use `New-Item -ItemType Directory -Force data` and
+`Copy-Item examples/structured/* data/ -Recurse -Force`. The sample returns
+Rio de Janeiro 350.00 and São Paulo 250.00 (synthetic BRL values, not real
+business data). Decimal outputs are strings to preserve exact precision.
+The output includes canonical SQL, typed columns, rows, truncation flag,
+and referenced table provenance with snapshot row counts.
+
+### Configure curated sources
+
+Set `STARTER_DATA_CATALOG=data/catalog.yaml` in your .env. Example catalog:
+
+```yaml
+tables:
+  - name: vendas
+    kind: parquet
+    path: vendas.parquet
+    columns:
+      id: BIGINT
+      valor: DECIMAL(18,2)
+      data: DATE
+  - name: metas
+    kind: excel
+    path: metas.xlsx
+    sheet: Metas
+    columns:
+      regiao: VARCHAR
+      meta: DECIMAL(18,2)
+  - name: clientes
+    kind: duckdb
+    path: warehouse.duckdb
+    schema_name: main
+    source_table: clientes
+    columns:
+      id: BIGINT
+      regiao: VARCHAR
+```
+
+Supported column types are VARCHAR, BIGINT, DOUBLE, BOOLEAN, DATE,
+TIMESTAMP (without time zone), and DECIMAL(p,s), p up to 38. Values are
+validated before insertion; incompatible or over-precision decimal values
+are rejected rather than silently rounded. Empty CSV cells become null.
+Excel formula cells may be null if they have no cached result. Nested
+values, binary blobs, and oversized cells are rejected.
+
+For dbt metadata, set `dbt_manifest: manifest.json` at catalog root and
+`dbt_model: model.project.model_name` on approved tables. The adapter
+reads descriptions and lineage edges between approved models only; it
+never runs dbt or exposes compiled SQL. Keep manifest and all real data
+outside version control. Descriptions are untrusted data for the planner.
+
+### Remote connectors (optional)
+
+Install optional Python clients separately:
+```bash
+python -m pip install -r requirements-connectors.txt
+```
+
+SQL Server also requires a compatible system ODBC driver and driver
+manager; the default Docker image does not bundle remote clients/drivers.
+Use TLS-verified connections and a dedicated least-privilege account with
+SELECT access only to curated tables/views. ApplicationIntent=ReadOnly
+is routing intent, not a permissions boundary. Example additions:
+
+```yaml
+  - name: pedidos
+    kind: postgresql
+    connection_env: STARTER_POSTGRES_DSN
+    schema_name: public
+    source_table: pedidos_aprovados
+    columns:
+      id: BIGINT
+      valor: DECIMAL(18,2)
+  - name: inventory
+    kind: sqlserver
+    connection_env: STARTER_SQLSERVER_DSN
+    schema_name: dbo
+    source_table: ApprovedInventory
+    columns:
+      id: BIGINT
+      quantity: BIGINT
+```
+
+Set the referenced DSN environment variables locally; never pass a DSN in
+an API call or commit one. The generated SQL is **never** sent to PostgreSQL
+or SQL Server. Fixed SELECT statements read approved identifiers and
+reject sources exceeding the snapshot limit; query/connection timeouts
+are configured. PostgreSQL uses read-only transactions; SQL Server uses
+the dedicated SELECT-only account and rolls back its read transaction.
+Cross-source joins operate over independently read snapshots, not a
+transactionally consistent distributed snapshot. Remote adapters are
+tested with simulated DB-API connections, not live servers.
+
+### CrewAI Text-to-SQL
+
+```bash
+python -m crewai_starter.query_data --question "Qual é o faturamento por região?" --table sales --table customers
+```
+
+A native CrewAI Structured Data SQL Analyst agent has no tools, no database
+access and a typed SQLPlan output. It sees the question and declared schema
+metadata. Its proposed SQL is parsed and validated with SQLGlot before
+loading any source rows. Only then does the application materialize approved
+snapshots and execute the canonicalized SELECT in isolated in-memory DuckDB.
+The response contains actual query results, not a model-invented narrative.
+Direct SQL does not require Groq credentials.
+
+The initial SQL subset includes projections, filters, aggregates, GROUP BY,
+HAVING, ordering, CASE, date operations, simple casts and up to two inner/left
+equi-joins with qualified columns. No CTEs, subqueries, unions, windows,
+arbitrary functions, DDL/DML, table functions, filesystem/network access,
+unapproved columns/tables or multiple statements. The application uses
+an AST allowlist rather than blindly running model text. It disables
+DuckDB external access, Python replacement scans, extension autoloading
+and temp spill and locks configuration. This is defense in depth, not a
+certified sandbox; isolate the process and apply infrastructure quotas in
+production. The query is capped at 200 result rows (default 100), with a
+sentinel row for truncation, a best-effort eight-second DuckDB interruption,
+128 MiB configured DuckDB memory and one thread. Source loading is separately
+bounded (8 tables, 32 approved columns/table, 10,000 rows/table,
+40,000 rows overall, 16 MiB normalized total and 4,096 characters/cell).
+Large sources are rejected, never silently sampled. Local files and
+decompressed binary inputs also have limits. These are application guardrails,
+not a guarantee of process-wide CPU/memory limits.
+
+### FastAPI and MCP
+
+Existing API and MCP methods are unchanged. New authenticated endpoints
+(`X-API-Key` as before) and local MCP tools:
+
+| REST | MCP tool |
+|---|---|
+| GET /v1/data/catalog | get_data_catalog |
+| POST /v1/data/query | query_structured_data |
+
+Supply either SQL or a question, not both:
+
+```json
+{"question":"Qual é o faturamento por região?",
+ "tables":["sales","customers"],"max_rows":100}
+```
+
+A caller may restrict available table aliases, but not enlarge the operator
+catalog. This is not per-user authorization or multi-tenant isolation.
+All authorized users of the local service can see approved data. Use
+only approved non-sensitive data, review generated SQL/results, and
+provide separate catalogs and access controls for production users.
+Langfuse metadata traces include planning duration, snapshot counts and
+result counts without intentionally recording queries, SQL, credentials or
+rows. The configured Groq service sees schema metadata and the question.
+The existing article agent never automatically executes structured SQL.
+
+Docker Compose mounts ./data read-only at /app/data with
+STARTER_DATA_CATALOG=/app/data/catalog.yaml. Prepare the directory first.
+Developer environment tests include local CSV/Excel/Parquet/DuckDB/SQLite,
+SQL guard adversarial cases, REST/MCP and mocked remote drivers/planner.
+Live Groq, remote DB integrations and Docker need deployment validation.
+
 ## Opt-in session memory
 
 Without a session token, generation remains stateless. Authenticated API clients can create a session:
@@ -637,8 +838,9 @@ Tests cover real CrewAI construction and native Flow routing without provider ca
 - v2.0: optional persistent index and sessions, semantic retrieval via Ollama, metadata-only Langfuse tracing, Docker Compose and CI.
 - v2.1: domain-aware document/record chunking, PDF/DOCX, read-only structured snapshots, BM25/hybrid search, extractive summaries and provenance.
 - v2.2: optional rules/native CrewAI routing, semantic sub-chunking, parent-child retrieval, local or TEI reranking.
-- Future: live database connectors, OCR/layout extraction, graph retrieval, distributed jobs and authorization, larger benchmark datasets and production load testing.
+- v2.3: curated structured snapshots, tool-free Text-to-SQL, validated SELECT execution, CSV/Excel/Parquet/DuckDB/SQLite, optional PostgreSQL/SQL Server connectors and dbt metadata.
+- Future: enterprise connectors, governed large-scale analytic execution, OCR/layout extraction, graph retrieval, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.2 adiciona roteamento inteligente, chunking semântico optativo, recuperação parent-child e reranking local ou neural via TEI, sobre as estratégias por domínio da v2.1. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.3 adiciona catálogo estruturado, agente Text-to-SQL, consultas DuckDB validadas, snapshots locais e conectores relacionais opcionais, sobre o RAG avançado da v2.2. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.

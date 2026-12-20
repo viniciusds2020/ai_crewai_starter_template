@@ -17,3 +17,6 @@ my-blog.json
 
 # Persistent knowledge and session data must never be committed.
 /state/
+
+# Real structured data catalogs, snapshots and secrets.
+/data/
