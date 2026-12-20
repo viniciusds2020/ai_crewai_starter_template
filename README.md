@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v2.7
+# CrewAI Starter Template — v2.8
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -18,6 +18,11 @@ flowchart TD
     AST --> SNAP[Isolated DuckDB snapshot]
     B --> R2[Optional knowledge router]
     R2 --> K[Opt-in local RAG]
+    R2 --> AG[Optional bounded agentic planner]
+    AG --> K
+    K --> CV[Evidence coverage and one alternative retrieval]
+    CV -->|Covered| B
+    CV -->|Missing evidence| H
     CORP[Approved enterprise sources] --> ES[Operator-only read-only sync]
     ES --> ESn[Atomic enterprise snapshot]
     ESn --> K
@@ -1409,6 +1414,107 @@ cover cross-tenant, per-principal, concurrent calls, role escalation,
 revocation, model restrictions, local/enterprise/media ACLs, SQL planner
 isolation and audit failure; no real model call is needed.
 
+## v2.8 — Agentic RAG
+
+Use `agentic` explicitly when a question contains several retrieval facets
+or relationships. Existing search, summary, overview and graph strategies
+remain unchanged. The native CrewAI Article Flow still owns generation.
+
+```mermaid
+flowchart TD
+    Q[Question and fixed profile] --> P[Bounded facet planner]
+    P --> R[Search or GraphRAG per facet]
+    R --> C{Lexical evidence covers facet?}
+    C -->|No| A[Try alternative backend once]
+    C -->|Yes| M[Deduplicate and allocate evidence across facets]
+    A --> M
+    M --> V{Returned evidence covers all facets?}
+    V -->|No| X[Report gaps; abstain from generation]
+    V -->|Yes| G[Native CrewAI generation]
+    G --> K[Validate original citations for all facets]
+```
+
+- Rules split bilingual conjunctions, question marks and semicolons into up
+  to four unique facets, merging excess into the last step rather than
+  dropping them. Relationship keywords select GraphRAG.
+- Optional tool-free native CrewAI planner (`STARTER_AGENTIC_PLANNER=crewai`)
+  receives only those question facets, selects search/graph and orders
+  them; validated Pydantic output must preserve every query verbatim.
+  Invalid output or provider failure falls back to rules. The default is
+  rules, with no extra LLM call. The existing `auto` profile router may
+  separately use its configured model in local mode.
+- Each facet has one initial retrieval and at most one alternative backend
+  attempt. All calls reuse existing retrieval and the same fixed profile,
+  so there are at most eight retrieval calls, each returning up to five
+  candidates, and at most five final unique hits (four for generation).
+  No SQL, arbitrary tools, web search, recursive routing or unbounded loops.
+- Evidence is allocated across facets before filling remaining gaps.
+  Original document/chunk IDs, provenance, locators and media metadata
+  remain intact. Coverage requires all non-stopword normalized lexical
+  terms of a facet to occur in returned excerpts/sections (possibly across
+  hits), not merely among discarded internal candidates. This is a
+  conservative heuristic, **not** entailment, factual verification, semantic
+  relevance, or proof that evidence answers the question. Synonyms,
+  inflections, short queries, ambiguous conjunctions and implicit references
+  can lead to false negatives or false positives.
+- Inspect status `covered`, `partial` or `no_evidence`, planner method,
+  number of retrieval calls, each facet's attempted backends, candidate
+  count, original citations and missing terms. A partial report is valid
+  for inspection, but generation stops with `missing_sources` before
+  contacting the writing crew when coverage is incomplete. Even with
+  coverage, generation must cite retrieved chunks covering every facet;
+  ordinary Flow retries apply to incomplete citations. Session memory is
+  disallowed for agentic generation. Claim-level grounding remains future work.
+- Governed mode always forces rules (no external planner) and every
+  retrieval uses the existing authorized corpus and BM25 policy; generation
+  still enforces model-eligible ACLs and sensitive-content screening.
+  No additional privileges, no remote graph store or cross-tenant cache.
+  Local mode can use existing configured embeddings/reranking; enabling
+  CrewAI planning sends question facets to Groq. Langfuse Flow spans record
+  only method/counts/status/latency, disabled in enforced mode.
+
+### Inspect agentic retrieval without a model key
+
+```bash
+STARTER_KNOWLEDGE_DIR=examples/agentic STARTER_RETRIEVAL_MODE=bm25 \
+  python -m crewai_starter.inspect_knowledge \
+  --topic "retention policy and recovery RPO" --strategy agentic --limit 2
+```
+
+This returns `route`, `hits` and `agentic_report`. To see abstention,
+replace "recovery RPO" with "unobtainium". For generation (requires Groq):
+
+```bash
+STARTER_KNOWLEDGE_DIR=examples/agentic STARTER_RETRIEVAL_MODE=bm25 \
+  python main.py --topic "retention policy and recovery RPO" \
+  --use-knowledge --knowledge-strategy agentic --output agentic-article.json
+```
+
+REST: `POST /v1/knowledge/query` with the usual authenticated header:
+
+```json
+{"topic":"retention policy and recovery RPO","strategy":"agentic","limit":2}
+```
+
+MCP: call `query_knowledge` with the same arguments. The new optional
+`agentic_report` field is null for existing strategies. For article
+generation, use `POST /v1/articles` or MCP `generate_article` with
+`use_knowledge: true` and `knowledge_strategy: "agentic"`.
+
+```bash
+python -m crewai_starter.agentic.evaluate
+```
+
+The small synthetic regression measures document recall at the same
+two-hit budget for both standard search and agentic retrieval, full
+lexical coverage, partial gaps and no-match abstention. It is not a
+production workload or a guarantee of improvement. Repeated retrieval may
+increase latency, indexing work and remote costs in local deployments;
+call-count bounds are not a wall-clock deadline, a token budget or rate
+limiting. The corpus should be stable during a request; no transaction
+pins all subqueries to a single corpus version. No live model key is needed
+for CI; the optional CrewAI planner and writer are tested with mocks.
+
 ## Security and privacy
 
 - Never commit credentials, customer data or confidential reports.
@@ -1432,8 +1538,9 @@ isolation and audit failure; no real model call is needed.
 - v2.5: typed entities and explicit evidence-backed relationships, bounded GraphRAG traversal, graph inspection REST/MCP/CLI, synthetic multi-hop benchmark.
 - v2.6: native/scanned PDF, OCR images, native tables, opt-in local vision descriptions, media provenance, atomic snapshots and REST/MCP status.
 - v2.7: opt-in tenant/principal RBAC, exact document/table ACLs, model eligibility and screening, local-only governed retrieval, mandatory authorization audit.
-- Future: OIDC, row/column policies, identity/ACL replication, graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
+- v2.8: bounded agentic retrieval, optional tool-free CrewAI planner, backend fallback, per-facet evidence coverage, citation gate and gap inspection via REST/MCP/CLI.
+- Future: evaluation and AI reliability, OIDC, row/column policies, identity/ACL replication, graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.7 adiciona políticas de identidade, RBAC, ACLs por documento e tabela, isolamento lógico por cliente, controle de processamento por LLM e auditoria obrigatória no modo governado, mantendo as capacidades das versões anteriores. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.8 adiciona Agentic RAG com decomposição limitada, busca e GraphRAG, análise de cobertura, detecção de lacunas e validação de citações por subconsulta. Preserva identidade, RBAC, ACLs, auditoria e isolamento lógico introduzidos na v2.7. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.

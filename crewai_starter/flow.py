@@ -93,6 +93,12 @@ class ArticleFlow(Flow[ArticleFlowState]):
 
         private = bool(self.state.retrieval and self.state.retrieval.restricted)
         has_sources = bool(article.knowledge_sources or (article.sources and not private))
+        report = self.state.retrieval.agentic_report if self.state.retrieval else None
+        if report:
+            from .agentic.retriever import cited_coverage
+            if not cited_coverage(report, article.knowledge_sources, self.state.retrieval.knowledge):
+                self.state.failure_code = "missing_sources"
+                return
         if self.state.require_sources and not has_sources:
             self.state.failure_code = "missing_sources"
             return
@@ -139,6 +145,8 @@ def run_article_flow(
         screen_model(topic)
     if not use_knowledge and (knowledge_profile is not None or knowledge_strategy != "search"):
         raise ConfigurationError("Knowledge options require use_knowledge.")
+    if knowledge_strategy == "agentic" and memory_notes is not None:
+        raise ConfigurationError("Agentic generation does not accept session memory.")
     if not topic.strip():
         raise ConfigurationError("Topic must not be empty.")
     try:
@@ -159,6 +167,11 @@ def run_article_flow(
                 metrics["starter.route_method"] = state.retrieval.route.method
                 metrics["starter.route_profile"] = state.retrieval.route.profile or "all"
                 metrics["starter.route_strategy"] = state.retrieval.route.strategy
+    if state.retrieval and state.retrieval.agentic_report:
+        if state.retrieval.agentic_report.status != "covered":
+            raise FlowExecutionError("missing_sources", 0)
+        # Agentic generation always needs at least one verified citation.
+        state.require_sources = True
     if access and state.retrieval:
         screen_model(state.retrieval.knowledge_json(), *(h.excerpt for h in state.retrieval.knowledge))
     flow = ArticleFlow(initial_state=state, tracing=False, suppress_flow_events=True)

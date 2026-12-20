@@ -168,8 +168,11 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
     profile, strategy = decision.profile, decision.strategy
     if not 1 <= limit <= (20 if strategy == "summary" else 5):
         raise ValueError("Knowledge hit limit must be 1–5 (1–20 for summaries).")
-    if profile is not None and profile not in PROFILES or strategy not in {"search", "overview", "summary", "graph"}:
+    if profile is not None and profile not in PROFILES or strategy not in {"search", "overview", "summary", "graph", "agentic"}:
         raise ConfigurationError("Unknown knowledge profile or strategy.")
+    if strategy == "agentic":
+        from .agentic.retriever import retrieve_agentic
+        return retrieve_agentic(topic, directory, limit, profile=profile).hits
     mode = "bm25" if access else os.getenv("STARTER_RETRIEVAL_MODE", "lexical")
     if mode not in {"lexical", "semantic", "bm25", "hybrid"}:
         raise ConfigurationError("Retrieval mode must be lexical, semantic, bm25 or hybrid.")

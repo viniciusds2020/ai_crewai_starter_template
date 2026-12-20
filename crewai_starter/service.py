@@ -11,7 +11,7 @@ from .memory import MemorySessionError, SessionToken, memory_store
 from .chunking import Strategy
 from .routing import ProfileSelector
 
-VERSION = "2.7.0"
+VERSION = "2.8.0"
 ErrorCode = Literal["forbidden", "configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
     "forbidden": "Operation not permitted by governance policy.",
@@ -40,6 +40,8 @@ class ArticleRequest(BaseModel):
     def profile_requires_knowledge(self):
         if not self.use_knowledge and (self.knowledge_profile is not None or self.knowledge_strategy != "search"):
             raise ValueError("Knowledge options require use_knowledge.")
+        if self.knowledge_strategy == "agentic" and self.memory_session is not None:
+            raise ValueError("Agentic generation does not accept session memory.")
         return self
 
     memory_session: SessionToken | None = Field(default=None, repr=False)
