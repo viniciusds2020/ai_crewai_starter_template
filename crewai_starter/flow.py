@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .configuration import DEFAULT_CONFIG_DIR
 from .crew import InvalidArticleError, run_article
 from .schemas import Article
+from .retrieval import RetrievalContext, prepare_context
+from .memory import MemoryNote
 from .settings import ConfigurationError
 
 # Set privacy defaults before importing the CrewAI runtime.
@@ -27,6 +29,7 @@ class ArticleFlowState(BaseModel):
     verbose: bool = False
     max_attempts: int = Field(default=2, ge=1, le=3)
     require_sources: bool = False
+    retrieval: RetrievalContext | None = None
     attempts: int = Field(default=0, ge=0)
     status: Literal["pending", "running", "retrying", "succeeded", "failed"] = "pending"
     article: Article | None = None
@@ -59,13 +62,17 @@ class ArticleFlow(Flow[ArticleFlowState]):
         self.state.article = None
         self.state.failure_code = None
         try:
-            candidate = run_article(
-                self.state.topic, verbose=self.state.verbose, config_dir=self.state.config_dir
-            )
+            kwargs = {"verbose": self.state.verbose, "config_dir": self.state.config_dir}
+            if self.state.retrieval is not None:
+                kwargs["retrieval"] = self.state.retrieval
+            candidate = run_article(self.state.topic, **kwargs)
             if not isinstance(candidate, Article):
                 raise InvalidArticleError("Expected Article output.")
             # Revalidate in case a model was mutated after construction.
             article = Article.model_validate(candidate.model_dump())
+            allowed = {(hit.document, hit.chunk_id) for hit in self.state.retrieval.knowledge} if self.state.retrieval else set()
+            if any((ref.document, ref.chunk_id) not in allowed for ref in article.knowledge_sources):
+                raise InvalidArticleError("Unretrieved local citation.")
         except ConfigurationError:
             self.state.failure_code = "configuration"
             return
@@ -76,7 +83,9 @@ class ArticleFlow(Flow[ArticleFlowState]):
             self.state.failure_code = "execution"
             return
 
-        if self.state.require_sources and not article.sources:
+        private = bool(self.state.retrieval and self.state.retrieval.restricted)
+        has_sources = bool(article.knowledge_sources or (article.sources and not private))
+        if self.state.require_sources and not has_sources:
             self.state.failure_code = "missing_sources"
             return
         self.state.article = article
@@ -109,6 +118,7 @@ class ArticleFlow(Flow[ArticleFlowState]):
 def run_article_flow(
     topic: str, *, verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
     max_attempts: int = 2, require_sources: bool = False,
+    use_knowledge: bool = False, memory_notes: list[MemoryNote] | None = None,
 ) -> Article:
     """Run a fresh flow; only a successfully validated article may be exported."""
     if not topic.strip():
@@ -121,6 +131,8 @@ def run_article_flow(
     except ValidationError:
         raise ConfigurationError("Max attempts must be between 1 and 3.") from None
 
+    if use_knowledge or memory_notes is not None:
+        state.retrieval = prepare_context(topic.strip(), use_knowledge=use_knowledge, memory_notes=memory_notes)
     flow = ArticleFlow(initial_state=state, tracing=False, suppress_flow_events=True)
     flow.kickoff()
     final = flow.state

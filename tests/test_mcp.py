@@ -41,7 +41,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                         initialized = await session.initialize()
                         self.assertEqual(initialized.serverInfo.name, "crewai-starter")
                         listed = await session.list_tools()
-                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article"])
+                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session"])
                         tool = listed.tools[0]
                         self.assertIn("topic", tool.inputSchema["properties"])
                         self.assertIn("title", tool.outputSchema["properties"])
@@ -50,6 +50,12 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(Article.model_validate(result.structuredContent).content, "AI")
                         invalid = await session.call_tool("generate_article", {"topic": "AI", "max_attempts": 0})
                         self.assertTrue(invalid.isError)
+                        created = await session.call_tool("create_memory_session", {})
+                        self.assertFalse(created.isError)
+                        token = created.structuredContent["memory_session"]
+                        forgotten = await session.call_tool("forget_memory_session", {"memory_session": token})
+                        self.assertFalse(forgotten.isError)
+                        self.assertTrue(forgotten.structuredContent["forgotten"])
                         failed = await session.call_tool("generate_article", {"topic": "fail"})
                         self.assertTrue(failed.isError)
                         self.assertIn("execution", failed.content[0].text)

@@ -6,15 +6,17 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .schemas import Article
 from .settings import ConfigurationError
+from .memory import MemorySessionError, SessionToken, memory_store
 
-VERSION = "1.3.0"
-ErrorCode = Literal["configuration", "busy", "invalid_article", "missing_sources", "execution"]
+VERSION = "1.4.0"
+ErrorCode = Literal["configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
     "configuration": "The service is not configured. Check server-side settings.",
     "busy": "The service is busy; try again later.",
     "invalid_article": "The crew did not produce a valid article.",
     "missing_sources": "The article did not meet the source-presence policy.",
     "execution": "Article generation failed.",
+    "memory_session": "Unknown or expired memory session.",
 }
 # CrewAI owns process-level resources. Limit concurrent generations per process.
 _slots = BoundedSemaphore(1)
@@ -26,6 +28,8 @@ class ArticleRequest(BaseModel):
     topic: str = Field(min_length=1, max_length=500)
     max_attempts: int = Field(default=2, ge=1, le=3, strict=True)
     require_sources: bool = Field(default=False, strict=True)
+    use_knowledge: bool = Field(default=False, strict=True)
+    memory_session: SessionToken | None = Field(default=None, repr=False)
 
 
 class ServiceError(RuntimeError):
@@ -39,10 +43,17 @@ def _run_flow(request: ArticleRequest) -> Article:
     from .flow import FlowExecutionError, run_article_flow
 
     try:
+        kwargs = {}
+        if request.use_knowledge:
+            kwargs["use_knowledge"] = True
+        if request.memory_session is not None:
+            kwargs["memory_notes"] = memory_store.read(request.memory_session)
         return run_article_flow(
             request.topic, max_attempts=request.max_attempts,
-            require_sources=request.require_sources,
+            require_sources=request.require_sources, **kwargs,
         )
+    except MemorySessionError:
+        raise ServiceError("memory_session") from None
     except ConfigurationError:
         raise ServiceError("configuration") from None
     except FlowExecutionError as exc:
@@ -58,7 +69,10 @@ def generate_article(request: ArticleRequest) -> Article:
             result = _run_flow(request)
             if not isinstance(result, Article):
                 raise ServiceError("invalid_article")
-            return Article.model_validate(result.model_dump())
+            validated = Article.model_validate(result.model_dump())
+            if request.memory_session is not None:
+                memory_store.remember(request.memory_session, request.topic, validated.title, validated.content)
+            return validated
         except ServiceError:
             raise
         except ValidationError:

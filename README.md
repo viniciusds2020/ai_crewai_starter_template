@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v1.3
+# CrewAI Starter Template — v1.4
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -10,6 +10,10 @@ flowchart TD
     R[FastAPI REST] --> S[Shared Article Service]
     M[MCP stdio] --> S
     S --> B
+    B --> K[Opt-in local RAG]
+    K --> Q[Qdrant sparse index]
+    K --> U[DuckDB chunk metadata]
+    B --> N[Opt-in session memory]
     B --> C[Run YAML-driven Crew]
     C --> D[Researcher and Writer]
     D --> E[Validate Article and source policy]
@@ -23,7 +27,7 @@ CrewAI Flows orchestrates the original sequential Crew. The researcher uses a bo
 
 ## Installation
 
-Python 3.11–3.13 is required for the v1.3 dependency set (FastAPI and Uvicorn require 3.11+); Python 3.12 is recommended and tested.
+Python 3.11–3.13 is required for the v1.4 dependency set; Python 3.12 is recommended and tested.
 
 ```bash
 python -m venv .venv
@@ -73,11 +77,11 @@ curl -X POST http://127.0.0.1:8000/v1/articles \
   -d '{"topic":"Agentic AI","max_attempts":2,"require_sources":true}'
 ```
 
-Requests accept only a topic (1–500 characters), 1–3 generation attempts, and the optional source-presence policy. Clients cannot select local files, tools, prompts or model configuration. Invalid requests return 422, missing/invalid service keys 401, unconfigured service 503, busy 429, and Flow failures 502. Errors do not include raw provider exceptions.
+Requests accept a topic (1–500 characters), 1–3 generation attempts, optional source-presence and local knowledge policies, and an optional memory session token. Clients cannot select local files, tools, prompts or model configuration. Invalid requests return 422, missing/invalid service keys 401, unconfigured service 503, busy 429, and Flow failures 502. Errors do not include raw provider exceptions.
 
 ## MCP server (local stdio)
 
-The server uses the official MCP Python SDK v1.x pinned for compatibility with CrewAI. It exposes a single typed tool, `generate_article`, with the same input and Article output schemas as REST.
+The server uses the official MCP Python SDK v1.x pinned for compatibility with CrewAI. It exposes the generation tool, `generate_article`, with the same input and Article output schemas as REST, plus two memory-session lifecycle tools.
 
 From the repository root, launch the server:
 
@@ -114,6 +118,50 @@ asyncio.run(main())
 Invoke `generate_article` through the host only when a generation is intended; it uses the configured LLM and may incur costs. MCP returns structured JSON. Its dedicated process sends logs to stderr and reserves stdout for JSON-RPC. It does not expose a remote MCP endpoint.
 
 REST and MCP share the same service and Flow. Each process limits concurrent generation to one call; that is not a distributed rate limiter. Keep both interfaces local/trusted. A public deployment would require TLS, stronger authentication/authorization, request and cost quotas, monitoring, and durable job handling.
+
+## Local knowledge and RAG
+
+The opt-in knowledge adapter builds a small **Qdrant local in-memory sparse vector index** and a **DuckDB in-memory metadata table** per generation. It uses normalized hashed token counts (lexical similarity), not a semantic neural embedding model, so it requires no embedding API or model downloads. CrewAI receives the top matching evidence through task inputs, and local citations are checked against the actual retrieved document/chunk IDs.
+
+To try it, create the ignored local knowledge directory and copy the synthetic reference:
+
+```bash
+mkdir knowledge
+cp examples/knowledge/architecture.md knowledge/
+python main.py --topic "CrewAI workflow agents" --output my-blog.json --use-knowledge --require-sources
+```
+
+On Windows, use `Copy-Item examples/knowledge/architecture.md knowledge/`. The operator can configure `STARTER_KNOWLEDGE_DIR` in .env; remote callers cannot choose file paths. The loader reads only direct, non-hidden UTF-8 .md and .txt files, excludes symlinks, and rejects corpora exceeding 32 files, 64 KiB per file or 256 chunks. Chunks are up to 800 characters with 100-character overlap. At most four matching excerpts are sent to the crew. The index is recreated on each execution; no vector data is persisted.
+
+REST and MCP generation accept `"use_knowledge": true`. Local citations are separate from HTTP sources, for example:
+
+```json
+{
+  "document": "architecture.md",
+  "chunk_id": "0123456789abcdef0123456789abcdef"
+}
+```
+
+This is an illustrative chunk ID. Actual citations are derived from document content. The final Article has an additive `knowledge_sources` field; hallucinated local citations are rejected and may trigger the Flow's bounded retry.
+
+## Opt-in session memory
+
+Without a session token, generation remains stateless. Authenticated API clients can create a session:
+
+| Endpoint | Method | Description |
+|---|---|---|
+| /v1/memory/sessions | POST | Return an opaque memory_session token (201) |
+| /v1/memory/sessions/forget | POST | Forget a session using its token in the request body |
+
+Pass the returned token as `"memory_session": "<token>"` in an article request. The MCP server provides `create_memory_session` and `forget_memory_session` tools with equivalent contracts. Keep tokens private. Unknown, expired or forgotten tokens are rejected (HTTP 404).
+
+Memory stores up to the last five successful generation notes while a session is active (bounded topic, title and up to 500 content characters) in process memory. Sessions have a one-hour lifetime and a 64-session capacity; expired entries are pruned on access. Memory is not persisted, is lost on restart, and is not shared between separate REST or MCP processes or workers. A deleted session cannot be read again. If a session is forgotten or expires while a generation is running, the result is not saved to session memory. Previous notes are sent as unverified context, never as independent citations.
+
+### Local-context privacy
+
+Enabling knowledge or using a memory session disables public web tools, including for an empty session. In this mode, `--require-sources` or `require_sources: true` requires a verified local knowledge citation, not a URL or memory note. Combine memory with knowledge when sources are required.
+
+**Local retrieval and memory do not mean local inference.** Retrieved excerpts, filenames, prior notes and the topic are still sent to the configured Groq LLM. Use only data authorized for that provider. Do not use real sensitive customer data or credentials. The knowledge directory is shared among authorized users of a trusted local process, not tenant-isolated. Prompts are not a production security boundary. This release uses explicit application-level knowledge and memory adapters with native CrewAI agents and Flows; it does not enable CrewAI's default native Knowledge/Memory storage or remote embedding providers.
 
 ## Flow policies
 
@@ -176,6 +224,9 @@ crewai_starter/
   crew.py
   flow.py
   service.py
+  knowledge.py
+  retrieval.py
+  memory.py
   api.py
   mcp_server.py
   config/
@@ -187,6 +238,7 @@ tests/
   test_service.py
   test_api.py
   test_mcp.py
+  test_knowledge_memory.py
 ```
 
 ## Tests
@@ -211,8 +263,9 @@ Tests cover real CrewAI construction and native Flow routing without provider ca
 - v1.1: declarative YAML, modular architecture, Pydantic contracts and JSON export.
 - v1.2: native CrewAI Flows, typed state, conditional routing and bounded retries.
 - v1.3: authenticated local FastAPI, MCP stdio and a shared generation service.
-- Future: knowledge, memory, observability and deployment.
+- v1.4: local lexical-vector RAG, grounded chunk citations, opt-in session memory.
+- Future: semantic embeddings, persistent retrieval, observability and deployment.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v1.3 disponibiliza a mesma geração via API REST autenticada e ferramenta MCP local. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v1.4 adiciona RAG lexical vetorial local com Qdrant e DuckDB, citações por fragmento e memória optativa por sessão, mantendo a API REST e o MCP local. Os testes automatizados não exigem credenciais reais.

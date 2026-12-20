@@ -9,6 +9,7 @@ from mcp.server.stdio import stdio_server
 from pydantic import ValidationError
 
 from .schemas import Article
+from .memory import MemorySession, MemorySessionRequest, MemoryForgotten, MemoryCapacityError, memory_store
 from .service import ArticleRequest, ServiceError, VERSION, generate_article
 
 server = Server(
@@ -30,7 +31,13 @@ async def list_tools() -> list[types.Tool]:
                 readOnlyHint=False, destructiveHint=False,
                 idempotentHint=False, openWorldHint=True,
             ),
-        )
+        ),
+        types.Tool(name="create_memory_session", description="Create an opt-in session; keep the returned token private.",
+                   inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
+                   outputSchema=MemorySession.model_json_schema()),
+        types.Tool(name="forget_memory_session", description="Delete a local memory session by its token.",
+                   inputSchema=MemorySessionRequest.model_json_schema(),
+                   outputSchema=MemoryForgotten.model_json_schema()),
     ]
 
 
@@ -42,6 +49,19 @@ def _error(message: str) -> types.CallToolResult:
 
 @server.call_tool(validate_input=False)
 async def call_tool(name: str, arguments: dict):
+    if name == "create_memory_session":
+        if arguments:
+            return _error("Invalid session request.")
+        try:
+            return memory_store.create().model_dump(mode="json")
+        except MemoryCapacityError:
+            return _error("Memory session capacity reached.")
+    if name == "forget_memory_session":
+        try:
+            request = MemorySessionRequest.model_validate(arguments)
+        except ValidationError:
+            return _error("Invalid session request.")
+        return MemoryForgotten(forgotten=memory_store.forget(request.memory_session)).model_dump(mode="json")
     if name != TOOL_NAME:
         return _error("Unknown tool.")
     try:

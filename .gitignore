@@ -11,3 +11,6 @@ my-blog.md
 outputs/
 
 my-blog.json
+
+# Operator-managed local documents (never commit private corpora).
+/knowledge/

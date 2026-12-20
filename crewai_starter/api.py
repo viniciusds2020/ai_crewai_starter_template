@@ -10,12 +10,13 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 
 from .schemas import Article
+from .memory import MemorySession, MemorySessionRequest, MemoryForgotten, MemoryCapacityError, memory_store
 from .service import ArticleRequest, ServiceError, VERSION, generate_article
 
 security = APIKeyHeader(name="X-API-Key", auto_error=False)
 _STATUS = {
     "configuration": 503, "busy": 429,
-    "invalid_article": 502, "missing_sources": 502, "execution": 502,
+    "invalid_article": 502, "missing_sources": 502, "execution": 502, "memory_session": 404,
 }
 
 
@@ -48,6 +49,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
         "/v1/articles", response_model=Article, tags=["articles"],
         dependencies=[Depends(require_key)],
         responses={401: {"description": "Missing or invalid service key"},
+                   404: {"description": "Unknown or expired memory session"},
                    422: {"description": "Invalid request"},
                    429: {"description": "Generation already running"},
                    502: {"description": "Generation failed"},
@@ -62,6 +64,19 @@ def create_app(api_key: str | None = None) -> FastAPI:
                 _STATUS[exc.code], detail={"code": exc.code, "message": str(exc)},
                 headers=headers,
             ) from None
+
+    @app.post("/v1/memory/sessions", response_model=MemorySession, tags=["memory"],
+              dependencies=[Depends(require_key)], status_code=201)
+    def create_memory_session() -> MemorySession:
+        try:
+            return memory_store.create()
+        except MemoryCapacityError:
+            raise HTTPException(429, detail="Memory session capacity reached.") from None
+
+    @app.post("/v1/memory/sessions/forget", response_model=MemoryForgotten, tags=["memory"],
+              dependencies=[Depends(require_key)])
+    def forget_memory_session(request: MemorySessionRequest) -> MemoryForgotten:
+        return MemoryForgotten(forgotten=memory_store.forget(request.memory_session))
 
     return app
 
