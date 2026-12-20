@@ -15,3 +15,7 @@ filelock==3.32.7
 
 pypdf==7.4.2
 python-docx==1.2.0
+
+sqlglot==30.41.0
+openpyxl==3.1.5
+pyarrow==26.0.1

@@ -32,7 +32,7 @@ mcp_server.main()
 class MCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_stdio_session_and_structured_output(self):
         params = StdioServerParameters(
-            command=sys.executable, args=["-c", SERVER_CODE], cwd=str(Path(__file__).resolve().parents[1])
+            command=sys.executable, args=["-c", SERVER_CODE], cwd=str(Path(__file__).resolve().parents[1]), env={"STARTER_DATA_CATALOG": "examples/structured/catalog.yaml"}
         )
         with tempfile.TemporaryFile(mode="w+") as logs:
             with anyio.fail_after(30):
@@ -41,7 +41,15 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                         initialized = await session.initialize()
                         self.assertEqual(initialized.serverInfo.name, "crewai-starter")
                         listed = await session.list_tools()
-                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session"])
+                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session", "get_data_catalog", "query_structured_data"])
+                        catalog = await session.call_tool("get_data_catalog", {})
+                        self.assertFalse(catalog.isError)
+                        self.assertEqual(catalog.structuredContent["tables"][0]["name"], "sales")
+                        query = await session.call_tool("query_structured_data", {"sql":"SELECT COUNT(*) AS n FROM sales"})
+                        self.assertFalse(query.isError)
+                        self.assertEqual(query.structuredContent["rows"], [[4]])
+                        denied = await session.call_tool("query_structured_data", {"sql":"DROP TABLE sales"})
+                        self.assertTrue(denied.isError)
                         tool = listed.tools[0]
                         self.assertIn("topic", tool.inputSchema["properties"])
                         self.assertIn("knowledge_profile", tool.inputSchema["properties"])

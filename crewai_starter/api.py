@@ -12,6 +12,8 @@ from fastapi.security import APIKeyHeader
 from .schemas import Article
 from .memory import MemorySession, MemorySessionRequest, MemoryForgotten, MemoryCapacityError, memory_store
 from .service import ArticleRequest, ServiceError, VERSION, generate_article
+from .structured.contracts import DataCatalog, DataRequest, DataResult
+from .structured.service import DataError, get_catalog, query_data
 
 security = APIKeyHeader(name="X-API-Key", auto_error=False)
 _STATUS = {
@@ -77,6 +79,27 @@ def create_app(api_key: str | None = None) -> FastAPI:
               dependencies=[Depends(require_key)])
     def forget_memory_session(request: MemorySessionRequest) -> MemoryForgotten:
         return MemoryForgotten(forgotten=memory_store.forget(request.memory_session))
+
+    def data_error(exc):
+        status = {"configuration":503, "busy":429, "invalid_sql":422,
+                  "planning_failed":502, "query_failed":502}[exc.code]
+        return HTTPException(status,detail={"code":exc.code,"message":str(exc)})
+
+    @app.get("/v1/data/catalog",response_model=DataCatalog,tags=["structured-data"],
+             dependencies=[Depends(require_key)])
+    def data_catalog():
+        try:
+            return get_catalog()
+        except DataError as exc:
+            raise data_error(exc) from None
+
+    @app.post("/v1/data/query",response_model=DataResult,tags=["structured-data"],
+              dependencies=[Depends(require_key)])
+    def data_query(request:DataRequest):
+        try:
+            return query_data(request)
+        except DataError as exc:
+            raise data_error(exc) from None
 
     return app
 

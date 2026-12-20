@@ -1,0 +1,19 @@
+dbt_manifest: manifest.json
+tables:
+  - name: sales
+    kind: csv
+    path: sales.csv
+    dbt_model: model.demo.sales
+    columns:
+      sale_id: BIGINT
+      customer_id: BIGINT
+      sale_date: DATE
+      amount: DECIMAL(18,2)
+  - name: customers
+    kind: csv
+    path: customers.csv
+    description: Synthetic customer regions, no personal data.
+    dbt_model: model.demo.customers
+    columns:
+      customer_id: BIGINT
+      region: VARCHAR

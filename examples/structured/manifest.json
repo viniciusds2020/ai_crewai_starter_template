@@ -1,0 +1,1 @@
+{"nodes":{"model.demo.sales":{"description":"Synthetic approved sale facts.","columns":{"amount":{"description":"Sales amount in BRL."}},"depends_on":{"nodes":["model.demo.customers"]}},"model.demo.customers":{"description":"Synthetic region dimension.","columns":{"region":{"description":"Customer region."}},"depends_on":{"nodes":[]}}}}
