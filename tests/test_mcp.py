@@ -44,6 +44,10 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session"])
                         tool = listed.tools[0]
                         self.assertIn("topic", tool.inputSchema["properties"])
+                        self.assertIn("knowledge_profile", tool.inputSchema["properties"])
+                        routed = await session.call_tool("generate_article", {
+                            "topic":"manual", "use_knowledge":True, "knowledge_profile":"auto"})
+                        self.assertFalse(routed.isError)
                         self.assertIn("title", tool.outputSchema["properties"])
                         result = await session.call_tool("generate_article", {"topic": "AI"})
                         self.assertFalse(result.isError)

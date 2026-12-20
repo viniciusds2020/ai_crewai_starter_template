@@ -7,9 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from .schemas import Article
 from .settings import ConfigurationError
 from .memory import MemorySessionError, SessionToken, memory_store
-from .chunking import Profile, Strategy
+from .chunking import Strategy
+from .routing import ProfileSelector
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 ErrorCode = Literal["configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
     "configuration": "The service is not configured. Check server-side settings.",
@@ -30,7 +31,7 @@ class ArticleRequest(BaseModel):
     max_attempts: int = Field(default=2, ge=1, le=3, strict=True)
     require_sources: bool = Field(default=False, strict=True)
     use_knowledge: bool = Field(default=False, strict=True)
-    knowledge_profile: Profile | None = None
+    knowledge_profile: ProfileSelector | None = None
     knowledge_strategy: Strategy = "search"
 
     @model_validator(mode="after")
