@@ -12,6 +12,7 @@ from ..observability import collect_usage
 from .contracts import JobRequest,Draft,Usage
 from .supervisor import review
 from . import store
+from ..saas.limits import worker_model_scope, effective_token_limit
 
 
 @contextmanager
@@ -60,7 +61,8 @@ def execute(row,token_limit):
     result,error=None,None
     with collect_usage() as totals:
         try:
-            with job_authorization(row):
+            with job_authorization(row), worker_model_scope():
+                token_limit=effective_token_limit(token_limit)
                 settings=Settings.from_env()
                 if settings.route!=row["route"]:
                     raise ConfigurationError("Job model route changed.")

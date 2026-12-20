@@ -1,0 +1,46 @@
+version: 1
+tenants:
+  - id: demo_a
+    allow_model_processing: true
+    plan:
+      code: starter
+      active: true
+      jobs_per_day: 10
+      max_active_jobs: 5
+      observed_tokens_per_job: 15000
+      max_active_processes: 5
+      max_active_schedules: 5
+      trigger_runs_per_day: 100
+      automation_records_per_day: 1000
+    documents: []
+    tables: []
+  - id: demo_b
+    allow_model_processing: false
+    plan:
+      code: deterministic
+      active: true
+      jobs_per_day: 0
+      max_active_jobs: 0
+      max_active_processes: 3
+      max_active_schedules: 3
+      trigger_runs_per_day: 50
+      automation_records_per_day: 500
+    documents: []
+    tables: []
+principals:
+  - id: service
+    tenant: demo_a
+    key_env: STARTER_PRINCIPAL_DEMO_A
+    roles: [writer]
+  - id: billing_reader
+    tenant: demo_a
+    key_env: STARTER_PRINCIPAL_DEMO_A_ADMIN
+    roles: [tenant_admin]
+  - id: service
+    tenant: demo_b
+    key_env: STARTER_PRINCIPAL_DEMO_B
+    roles: [analyst]
+  - id: billing_reader
+    tenant: demo_b
+    key_env: STARTER_PRINCIPAL_DEMO_B_ADMIN
+    roles: [tenant_admin]

@@ -11,7 +11,7 @@ from .memory import MemorySessionError, SessionToken, memory_store
 from .chunking import Strategy
 from .routing import ProfileSelector
 
-VERSION = "3.3.0"
+VERSION = "3.4.0"
 ErrorCode = Literal["forbidden", "configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
     "forbidden": "Operation not permitted by governance policy.",
@@ -84,6 +84,8 @@ def _run_flow(request: ArticleRequest) -> Article:
 def generate_article(request: ArticleRequest) -> Article:
     """Shared synchronous, bounded service; callers run it outside async event loops."""
     access = assert_action("generate")
+    from .saas.limits import require_metered_model
+    require_metered_model()
     if access and (not request.use_knowledge or request.memory_session is not None):
         raise ServiceError("forbidden")
     if not _slots.acquire(blocking=False):

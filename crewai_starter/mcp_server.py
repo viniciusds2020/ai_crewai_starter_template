@@ -127,7 +127,7 @@ async def _dispatch_tool(name: str, arguments: dict):
             return result.model_dump(mode="json")
         except ValidationError:
             return _error("Invalid automation request.")
-        except AutomationError as exc:
+        except (AutomationError,jobs.JobError) as exc:
             return _error(str(exc))
     if name in {"submit_job","get_job_status","list_jobs","get_job_result"}:
         try:
@@ -148,6 +148,8 @@ async def _dispatch_tool(name: str, arguments: dict):
             return _error("Invalid job request.")
         except jobs.JobError as exc:
             return _error(str(exc))
+        except GovernanceError:
+            raise
         except ConfigurationError:
             return _error("Job gateway not configured.")
 

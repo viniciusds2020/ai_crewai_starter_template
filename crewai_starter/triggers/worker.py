@@ -8,6 +8,7 @@ from ..automation.contracts import AutomationRequest
 from ..automation.service import run_automation
 from ..governance.policy import enabled, read_policy, authorize, GovernanceError
 from . import store
+from ..saas.limits import QuotaError
 
 
 @contextmanager
@@ -39,6 +40,8 @@ def run_once():
     try:
         with authorization(row):
             result = run_automation(AutomationRequest.model_validate_json(row["request"]))
+    except QuotaError:
+        error = "tenant_quota"
     except GovernanceError:
         error = "authorization_changed"
     except Exception:

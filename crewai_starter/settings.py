@@ -42,6 +42,8 @@ class Settings:
 def build_llm(settings: Settings, *, temperature: float, timeout: int):
     """Create CrewAI's native LLM with explicit operator-selected provider."""
     from .governance.policy import enabled
+    from .saas.limits import require_metered_model
+    require_metered_model()
     from crewai import LLM
     if settings.provider not in {"groq","openai"} or (settings.provider!="groq" and enabled()):
         raise ConfigurationError("Model provider is not allowed in this deployment.")

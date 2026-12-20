@@ -139,6 +139,8 @@ def run_article_flow(
     """Run a fresh flow; only a successfully validated article may be exported."""
     from .governance.policy import assert_action, screen_model, GovernanceError
     access = assert_action("generate")
+    from .saas.limits import require_metered_model
+    require_metered_model()
     if access:
         if not use_knowledge or memory_notes is not None or verbose:
             raise GovernanceError(403, "Governed generation requires knowledge mode, without memory or verbose logging.")

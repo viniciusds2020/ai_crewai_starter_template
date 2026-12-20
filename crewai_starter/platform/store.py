@@ -1,12 +1,14 @@
 """Single-host SQLite queue. Operation-level transactions, owner and policy revision checks."""
 import os
 import sqlite3
+import stat
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 from ..governance.policy import enabled, assert_action, screen_model
 from ..settings import Settings
+from ..saas import limits
 from .contracts import JobStatus,JobList,JobRequest,Draft,Decision,Usage,Review
 
 MAX_JOBS=1000
@@ -29,7 +31,7 @@ def path():
     if not raw:
         raise JobError(503,"Job queue is not configured.")
     p=Path(raw).absolute()
-    if p.is_symlink() or not p.parent.is_dir():
+    if p.is_symlink() or not p.parent.is_dir() or (p.exists() and not p.is_file()):
         raise JobError(503,"Job storage unavailable.")
     return p
 
@@ -43,11 +45,13 @@ def db():
             os.close(fd)
         except FileExistsError:
             pass
+        if limits.on() and stat.S_IMODE(p.stat().st_mode)&0o077:
+            raise JobError(503,"SaaS job storage must be private.")
         with sqlite3.connect(p,timeout=5,isolation_level=None) as conn:
             conn.row_factory=sqlite3.Row
             conn.execute("BEGIN IMMEDIATE")
             conn.execute("CREATE TABLE IF NOT EXISTS platform_meta (id INTEGER PRIMARY KEY CHECK(id=1),mode TEXT NOT NULL)")
-            mode="enforced" if enabled() else "local"
+            mode=limits.mode()
             conn.execute("INSERT OR IGNORE INTO platform_meta VALUES(1,?)",(mode,))
             if conn.execute("SELECT mode FROM platform_meta WHERE id=1").fetchone()[0]!=mode:
                 raise JobError(503,"Job database trust mode mismatch.")
@@ -101,6 +105,7 @@ def insert_prepared(conn, request: JobRequest, owner, route):
         raise JobError(403,"Job authorization changed.")
     if conn.execute("SELECT count(*) FROM jobs").fetchone()[0]>=MAX_JOBS:
         raise JobError(429,"Queue capacity reached; rotate terminal jobs offline.")
+    limits.job_admission(conn,owner[0])
     id=uuid4().hex
     timestamp=now()
     conn.execute("""INSERT INTO jobs(id,tenant,principal,revision,template,request,route,status,created,updated)
@@ -167,7 +172,19 @@ def claim(daily_limit):
         stamp=now()
         if conn.execute("SELECT count(*) FROM jobs WHERE started>=?",(stamp[:10],)).fetchone()[0]>=daily_limit:
             return None
-        row=conn.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created,id LIMIT 1").fetchone()
+        if limits.on():
+            plans,revision=limits.plans()
+            row=None
+            for candidate in conn.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created,id"):
+                plan=plans.get(candidate["tenant"])
+                # Revoked/old jobs still go through existing fail-closed worker authorization.
+                if (plan is None or not plan.active or candidate["revision"]!=revision or
+                    limits.count(conn,"SELECT count(*) FROM jobs WHERE tenant=? AND started>=?",
+                                 (candidate["tenant"],stamp[:10]))<plan.jobs_per_day):
+                    row=candidate
+                    break
+        else:
+            row=conn.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created,id LIMIT 1").fetchone()
         if not row:
             return None
         conn.execute("UPDATE jobs SET status='running',started=?,updated=? WHERE id=?",(stamp,stamp,row["id"]))

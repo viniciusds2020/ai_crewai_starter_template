@@ -113,6 +113,8 @@ def describe(tables,metadata):
 def query_data(request:DataRequest,path=None):
     access=assert_action("data_query")
     if request.question is not None:
+        from ..saas.limits import require_metered_model
+        require_metered_model()
         screen_model(request.question)
     if not _slots.acquire(blocking=False): raise DataError("busy")
     try:
