@@ -15,6 +15,9 @@ from .service import ArticleRequest, ServiceError, VERSION, generate_article
 from .structured.contracts import DataCatalog, DataRequest, DataResult
 from .structured.service import DataError, get_catalog, query_data
 
+from .enterprise.contracts import EnterpriseStatus
+from .enterprise.snapshot import status as enterprise_status
+
 security = APIKeyHeader(name="X-API-Key", auto_error=False)
 _STATUS = {
     "configuration": 503, "busy": 429,
@@ -100,6 +103,11 @@ def create_app(api_key: str | None = None) -> FastAPI:
             return query_data(request)
         except DataError as exc:
             raise data_error(exc) from None
+
+    @app.get("/v1/enterprise/status", response_model=EnterpriseStatus, tags=["enterprise"],
+             dependencies=[Depends(require_key)])
+    def get_enterprise_status():
+        return enterprise_status()
 
     return app
 

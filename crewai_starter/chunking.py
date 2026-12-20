@@ -11,9 +11,11 @@ from typing import Literal, get_args
 from zipfile import ZipFile
 
 from .settings import ConfigurationError
+from .enterprise.contracts import SourceRef
+from .enterprise.snapshot import load_documents
 
 Profile = Literal["generic", "legal", "technical", "structured", "long_document", "petition",
-                  "linkedin", "instagram", "facebook", "x"]
+                  "linkedin", "instagram", "facebook", "x", "enterprise", "code", "api"]
 PROFILES = get_args(Profile)
 Strategy = Literal["search", "overview", "summary"]
 MAX_FILES = 32
@@ -34,11 +36,14 @@ class Chunk:
     section: str
     locator: str
     excerpt: str
+    source: SourceRef | None = None
 
     @property
     def chunk_id(self):
-        return sha256(repr((self.document, self.profile, self.section, self.locator,
-                            self.excerpt)).encode()).hexdigest()[:32]
+        identity = (self.document, self.profile, self.section, self.locator, self.excerpt)
+        if self.source is not None:
+            identity += (self.source,)
+        return sha256(repr(identity).encode()).hexdigest()[:32]
 
 
 def _files(root):
@@ -127,7 +132,7 @@ def _heading(line, profile):
                 # Article title is the identifier; the body stays in the excerpt.
                 ref = re.match(r"^(?:Art(?:igo)?\.?\s*\d+[º°o]?(?:-[A-Z])?|§\s*\d+[º°o]?|Parágrafo único)", line, re.I)
                 return level, ref[0] if ref else line[:180]
-    if profile in {"technical", "petition", "long_document"}:
+    if profile in {"technical", "petition", "long_document", "enterprise", "code", "api"}:
         if re.match(r"^\d+(?:\.\d+)*[.)]?\s+\D", line):
             prefix = line.split()[0].rstrip(".)")
             return min(6, prefix.count(".") + 1), line[:180]
@@ -223,7 +228,11 @@ def build_chunks(root: Path) -> list[Chunk]:
         if len(result) > MAX_CHUNKS:
             raise ConfigurationError("Knowledge directory exceeds the chunk limit.")
     try:
-        for path, profile in _files(root):
+        remote = load_documents()
+        local = list(_files(root)) if root.exists() or not remote else []
+        if len(local) + len(remote) > MAX_FILES:
+            raise ConfigurationError("Combined knowledge exceeds the file limit.")
+        for path, profile in local:
             name = path.relative_to(root).as_posix()
             if path.suffix.lower() in {".csv", ".jsonl", ".sqlite", ".db"}:
                 for count, (locator, row) in enumerate(_records(path, profile), 1):
@@ -249,6 +258,11 @@ def build_chunks(root: Path) -> list[Chunk]:
                 for section, line, body in _sections(content, profile, hierarchy):
                     for offset, excerpt in _split(body, size, overlap):
                         add(Chunk(name, profile, section, f"{unit} line {line} char {offset}", excerpt))
+        for doc in remote:
+            name = f"enterprise/{doc.source.provider}/{doc.source.alias}.md"
+            for section, line, body in _sections(doc.text, doc.profile, {}):
+                for offset, excerpt in _split(body, 1200, 120):
+                    add(Chunk(name, doc.profile, section, f"normalized text line {line} char {offset}", excerpt, doc.source))
     except ConfigurationError:
         raise
     except Exception:

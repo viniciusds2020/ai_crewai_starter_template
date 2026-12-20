@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v2.3
+# CrewAI Starter Template — v2.4
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -17,6 +17,9 @@ flowchart TD
     AST --> SNAP[Isolated DuckDB snapshot]
     B --> R2[Optional knowledge router]
     R2 --> K[Opt-in local RAG]
+    CORP[Approved enterprise sources] --> ES[Operator-only read-only sync]
+    ES --> ESn[Atomic enterprise snapshot]
+    ESn --> K
     K --> J[Profile-aware semantic or fixed chunks]
     J --> RR[Parent-child and optional reranking]
     J --> Q[Qdrant sparse or dense index]
@@ -820,6 +823,123 @@ python -m unittest discover -s tests -v
 
 Tests cover real CrewAI construction and native Flow routing without provider calls, YAML validation, output schemas, mocked searches, bounded retries, terminal failures, CLI, HTTP authentication/contract handling and real MCP stdio protocol integration. API and MCP tests simulate the generation boundary. No real API key is required for tests. A live end-to-end run requires a valid Groq key and network access.
 
+## v2.4 — enterprise knowledge engineering
+
+A curated, read-only ingestion layer for corporate knowledge. The **operator**
+selects exact sources, downloads them into an atomic local snapshot, and
+enables the same CrewAI RAG pipeline used for local documents. Neither the
+article agents nor REST/MCP callers can configure sources or trigger sync.
+
+| Provider | Approved resource | Native authentication |
+|---|---|---|
+| SharePoint Online | Microsoft Graph modern text site pages (canvasLayout) | Bearer access token |
+| Confluence Cloud | One page, storage-format HTML | Bearer or Basic (email + API token) |
+| Jira Cloud | One issue, description (ADF), status | Bearer or Basic (email + API token) |
+| Azure DevOps | One work item, description and state | Basic (PAT) or Bearer |
+| GitHub | One UTF-8 repository file at explicit ref | Bearer token |
+| GitLab | One UTF-8 repository file at explicit ref | PRIVATE-TOKEN or Bearer |
+| Local | Explicit relative UTF-8 text/code/OpenAPI export | None |
+
+Each resource is operator-allowlisted by alias and identifier. There is no
+site crawl, recursive clone, remote pagination, write API, or implicit network
+access during retrieval. Only the configured HTTPS API origin is used, with
+redirects disabled and bounded response size. HTTPS is not proof a host is
+trusted: configure only approved hosts and narrowly scoped read-only credentials.
+Token acquisition/refresh is managed outside the template.
+
+### Offline quickstart (no provider credentials)
+
+From the repository root, set these environment variables in your shell or
+local .env (PowerShell users can use `$env:NAME = "value"`):
+
+```bash
+export STARTER_ENTERPRISE_CONFIG=examples/enterprise/config.yaml
+export STARTER_ENTERPRISE_SNAPSHOT=state/enterprise_snapshot.json
+python -m crewai_starter.enterprise sync
+python -m crewai_starter.enterprise status
+python -m crewai_starter.inspect_knowledge --topic "queue saturation" --profile enterprise
+python -m crewai_starter.inspect_knowledge --topic "getTicket" --profile api
+python -m crewai_starter.inspect_knowledge --topic "classify_ticket" --profile code
+```
+
+The local example contains only synthetic content. To generate with CrewAI
+and Groq, add a valid Groq key and use:
+
+```bash
+python main.py --topic "What is the queue saturation escalation process?" --use-knowledge --knowledge-profile enterprise --require-sources --output incident.json
+```
+
+Use a new output filename on repeat runs. For real sources, copy
+`examples/enterprise/remote-config.example.yaml` to
+`enterprise/config.yaml` and retain only approved resources. Set each token
+environment variable in the **sync process** environment. Configure the API
+worker and MCP process with only the resulting snapshot path, not remote
+connector credentials. Local file paths are relative to the config directory;
+symlinks and traversal are rejected.
+
+### Normalization, retrieval and provenance
+
+HTML headings and text, Jira ADF paragraphs, ticket status, and portable
+exports are normalized without following embedded web links. Python code
+uses AST-discovered top-level function/class boundaries and source line
+numbers; other UTF-8 code is treated as text. OpenAPI JSON/YAML extracts
+operations, descriptions, parameter names and response codes; it does not
+execute operations, resolve references or index examples. Review all
+source content for secrets and sensitive data before approving ingestion.
+
+New profiles: `enterprise`, `code`, `api`. They work with explicit and
+auto routing, BM25, lexical/dense/hybrid retrieval, parent-child recovery,
+reranking and summary strategies. Citations contain provider, alias, original
+resource identifier, API URL (where applicable), observed revision or
+requested ref and modified timestamp when available. Chunk locators refer to
+the normalized text, except for explicit source-line labels in Python code.
+Actual retrieved provenance replaces model-supplied metadata. The existing
+Qdrant/DuckDB index rebuilds when source content or provenance changes.
+
+### Synchronization and monitoring
+
+- Full refresh of up to 32 explicitly selected resources (combined local and
+  enterprise RAG file limit also 32); each normalized document is at most
+  512 KiB, snapshot at most 8 MiB, HTTP response at most 2 MiB.
+- All resources must succeed before atomically replacing the snapshot; failed
+  refresh leaves the previous snapshot intact. No delta sync or background job.
+  A successful refresh removes resources no longer in the allowlist.
+- Set `STARTER_ENTERPRISE_MAX_AGE_SECONDS` (default 86,400; range 60–2,592,000).
+  Missing/invalid/expired enabled snapshots fail closed during knowledge
+  retrieval. Blank `STARTER_ENTERPRISE_SNAPSHOT` disables this feature.
+- Authenticated REST: `GET /v1/enterprise/status`. MCP:
+  `get_enterprise_status` (no input). Both report disabled/ready/expired/
+  unavailable, snapshot timestamp and provider/document counts only.
+- In Docker Compose, create snapshots on the host using
+  `STARTER_ENTERPRISE_SNAPSHOT=enterprise-snapshots/enterprise_snapshot.json`
+  and mount the snapshot directory read-only (see compose.yaml). Set
+  `STARTER_ENTERPRISE_SNAPSHOT=/app/enterprise-snapshots/enterprise_snapshot.json`
+  in the API environment; the file must be readable by container UID 10001.
+  For local CLI use the host path instead. No container sync is required.
+
+### Enterprise security boundary and limitations
+
+This is a single-trust-domain starter, **not a production multi-tenant
+authorization layer**. Source permissions are not replicated. All users
+allowed to query the configured RAG corpus can retrieve approved documents,
+regardless of the original provider ACL. Never ingest data unless those
+users are authorized and the model/embedding/reranking providers are approved
+to process it. Private mode disables web-search tools, but retrieved
+excerpts and the question still reach the configured LLM; semantic
+embeddings/TEI also receive text when enabled. Prompt-injection defenses are
+not a guarantee. No automatic DLP, redaction or revocation propagation.
+On permission revocation, disable retrieval immediately, refresh the
+allowlist/snapshot, clear old indexes, session memory and generated artifacts
+as appropriate, and restart workers before re-enabling. Expiration blocks
+retrieval but does not erase stored data.
+
+SharePoint supports modern page text only, not document libraries,
+attachments, classic pages or binary Office content. For PDF/DOCX use the
+v2.1 local ingestion path. Azure DevOps supports work items, not repo
+contents, pipelines or attachments. APIs are validated against simulated
+responses; verify your tenant endpoints, scopes and API response shapes in
+an approved non-production environment before relying on live sync.
+
 ## Security and privacy
 
 - Never commit credentials, customer data or confidential reports.
@@ -839,8 +959,9 @@ Tests cover real CrewAI construction and native Flow routing without provider ca
 - v2.1: domain-aware document/record chunking, PDF/DOCX, read-only structured snapshots, BM25/hybrid search, extractive summaries and provenance.
 - v2.2: optional rules/native CrewAI routing, semantic sub-chunking, parent-child retrieval, local or TEI reranking.
 - v2.3: curated structured snapshots, tool-free Text-to-SQL, validated SELECT execution, CSV/Excel/Parquet/DuckDB/SQLite, optional PostgreSQL/SQL Server connectors and dbt metadata.
-- Future: enterprise connectors, governed large-scale analytic execution, OCR/layout extraction, graph retrieval, distributed jobs and authorization, larger benchmark datasets and production load testing.
+- v2.4: approved enterprise connectors, normalized code/API knowledge, atomic freshness-checked snapshots, source provenance, REST/MCP status.
+- Future: incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, graph retrieval, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.3 adiciona catálogo estruturado, agente Text-to-SQL, consultas DuckDB validadas, snapshots locais e conectores relacionais opcionais, sobre o RAG avançado da v2.2. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.4 adiciona ingestão corporativa somente leitura, snapshots com validade, proveniência e perfis de código/API, preservando o catálogo estruturado e Text-to-SQL da v2.3 e o RAG avançado da v2.2. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
