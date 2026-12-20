@@ -1,4 +1,4 @@
-"""Bounded local lexical-vector retrieval with Qdrant and DuckDB metadata."""
+"""Bounded local lexical or dense-vector retrieval with Qdrant and DuckDB metadata."""
 from collections import Counter
 from hashlib import sha256, blake2b
 from math import sqrt
@@ -85,46 +85,83 @@ def _chunks(directory: Path):
 
 
 def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4) -> list[KnowledgeHit]:
-    """Build an ephemeral index; exact-token sparse similarity, not semantic embeddings."""
+    """Reuse a content-addressed local index; rebuild on corpus or encoder changes."""
+    from contextlib import nullcontext
     import duckdb
+    from filelock import FileLock, Timeout
     from qdrant_client import QdrantClient, models
+    from .storage import state_directory
+    from .embeddings import OllamaEmbeddings
 
-    if directory is None:
-        load_dotenv(dotenv_path=Path.cwd() / ".env", override=False)
-        directory = Path(os.getenv("STARTER_KNOWLEDGE_DIR", "knowledge"))
+    load_dotenv(dotenv_path=Path.cwd() / ".env", override=False)
+    directory = directory if directory is not None else Path(os.getenv("STARTER_KNOWLEDGE_DIR", "knowledge"))
     if not 1 <= limit <= 5:
         raise ValueError("Knowledge hit limit must be 1–5.")
-    query = lexical_vector(topic)
-    if not query.indices:
+    mode = os.getenv("STARTER_RETRIEVAL_MODE", "lexical")
+    if mode not in {"lexical", "semantic"}:
+        raise ConfigurationError("Retrieval mode must be lexical or semantic.")
+    encoder = OllamaEmbeddings() if mode == "semantic" else None
+    query = encoder.encode([topic])[0] if encoder else lexical_vector(topic)
+    if not encoder and not query.indices:
         return []
-    db = duckdb.connect(":memory:")
-    client = QdrantClient(":memory:")
+    rows = [(point_id, citation.document, citation.chunk_id, excerpt)
+            for point_id, citation, excerpt in _chunks(directory)]
+    if not rows:
+        raise ConfigurationError("No readable knowledge chunks were found.")
+    fingerprint = sha256(repr(("v2", mode, encoder.model if encoder else None,
+                               encoder.url if encoder else None, len(query) if encoder else None,
+                               rows)).encode()).hexdigest()
+    state = state_directory()
+    lock = FileLock(str(state / "knowledge.lock"), timeout=30) if state else nullcontext()
     try:
-        db.execute("CREATE TABLE chunks (point_id INTEGER PRIMARY KEY, document VARCHAR, chunk_id VARCHAR, excerpt VARCHAR)")
-        client.create_collection("knowledge", vectors_config={}, sparse_vectors_config={"lexical": models.SparseVectorParams()})
-        points = []
-        rows = []
-        for point_id, citation, excerpt in _chunks(directory):
-            rows.append((point_id, citation.document, citation.chunk_id, excerpt))
-            points.append(models.PointStruct(id=point_id, vector={"lexical": lexical_vector(excerpt)}))
-        if not points:
-            raise ConfigurationError("No readable knowledge chunks were found.")
-        db.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?)", rows)
-        client.upsert("knowledge", points, wait=True)
-        hits = client.query_points("knowledge", query=query, using="lexical", limit=min(len(points), limit * 3)).points
-        result = []
-        query_tokens = set(tokens(topic))
-        for hit in hits:
-            document, chunk_id, excerpt = db.execute(
-                "SELECT document, chunk_id, excerpt FROM chunks WHERE point_id = ?", [hit.id]
-            ).fetchone()
-            if hit.score <= 0 or not query_tokens.intersection(tokens(excerpt)):
-                continue
-            result.append(KnowledgeHit(document=document, chunk_id=chunk_id, excerpt=excerpt,
-                                       score=round(float(hit.score), 6)))
-            if len(result) == limit:
-                break
-        return result
-    finally:
-        client.close()
-        db.close()
+        with lock:
+            db = duckdb.connect(str(state / "knowledge.duckdb") if state else ":memory:")
+            try:
+                client = QdrantClient(path=str(state / "qdrant")) if state else QdrantClient(":memory:")
+                try:
+                    db.execute("CREATE TABLE IF NOT EXISTS chunks (point_id INTEGER PRIMARY KEY, document VARCHAR, chunk_id VARCHAR, excerpt VARCHAR)")
+                    db.execute("CREATE TABLE IF NOT EXISTS index_version (fingerprint VARCHAR)")
+                    version = db.execute("SELECT fingerprint FROM index_version").fetchone()
+                    valid = (version == (fingerprint,) and client.collection_exists("knowledge")
+                             and client.count("knowledge", exact=True).count == len(rows))
+                    if not valid:
+                        # Invalidate first so an interrupted rebuild cannot be mistaken for a valid index.
+                        db.execute("DELETE FROM index_version")
+                        if client.collection_exists("knowledge"):
+                            client.delete_collection("knowledge")
+                        if encoder:
+                            vectors = encoder.encode([row[3] for row in rows])
+                            if any(len(v) != len(query) for v in vectors):
+                                raise ConfigurationError("Embedding dimensions changed; check model configuration.")
+                            client.create_collection("knowledge", vectors_config={"semantic": models.VectorParams(size=len(query), distance=models.Distance.COSINE)})
+                        else:
+                            vectors = [lexical_vector(row[3]) for row in rows]
+                            client.create_collection("knowledge", vectors_config={}, sparse_vectors_config={"lexical": models.SparseVectorParams()})
+                        client.upsert("knowledge", [models.PointStruct(id=row[0], vector={mode: vector})
+                                                     for row, vector in zip(rows, vectors)], wait=True)
+                        db.execute("BEGIN TRANSACTION")
+                        db.execute("DELETE FROM chunks")
+                        db.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?)", rows)
+                        db.execute("INSERT INTO index_version VALUES (?)", [fingerprint])
+                        db.execute("COMMIT")
+                    hits = client.query_points("knowledge", query=query, using=mode,
+                                               limit=min(len(rows), limit * 3)).points
+                    result = []
+                    query_tokens = set(tokens(topic))
+                    for hit in hits:
+                        document, chunk_id, excerpt = db.execute(
+                            "SELECT document, chunk_id, excerpt FROM chunks WHERE point_id = ?", [hit.id]
+                        ).fetchone()
+                        if hit.score <= 0 or (not encoder and not query_tokens.intersection(tokens(excerpt))):
+                            continue
+                        result.append(KnowledgeHit(document=document, chunk_id=chunk_id, excerpt=excerpt,
+                                                   score=round(float(hit.score), 6)))
+                        if len(result) == limit:
+                            break
+                    return result
+                finally:
+                    client.close()
+            finally:
+                db.close()
+    except Timeout:
+        raise ConfigurationError("Knowledge index is busy; retry later.") from None

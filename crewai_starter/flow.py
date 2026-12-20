@@ -11,6 +11,7 @@ from .schemas import Article
 from .retrieval import RetrievalContext, prepare_context
 from .memory import MemoryNote
 from .settings import ConfigurationError
+from .observability import observe, traced_flow
 
 # Set privacy defaults before importing the CrewAI runtime.
 os.environ.setdefault("OTEL_SDK_DISABLED", "true")
@@ -65,7 +66,9 @@ class ArticleFlow(Flow[ArticleFlowState]):
             kwargs = {"verbose": self.state.verbose, "config_dir": self.state.config_dir}
             if self.state.retrieval is not None:
                 kwargs["retrieval"] = self.state.retrieval
-            candidate = run_article(self.state.topic, **kwargs)
+            with observe("crew-attempt", **{"starter.attempt": self.state.attempts, "langfuse.observation.type": "chain"}) as metrics:
+                candidate = run_article(self.state.topic, **kwargs)
+                metrics["starter.output_valid"] = isinstance(candidate, Article)
             if not isinstance(candidate, Article):
                 raise InvalidArticleError("Expected Article output.")
             # Revalidate in case a model was mutated after construction.
@@ -115,6 +118,7 @@ class ArticleFlow(Flow[ArticleFlowState]):
         self.state.status = "failed"
 
 
+@traced_flow
 def run_article_flow(
     topic: str, *, verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
     max_attempts: int = 2, require_sources: bool = False,
@@ -132,7 +136,10 @@ def run_article_flow(
         raise ConfigurationError("Max attempts must be between 1 and 3.") from None
 
     if use_knowledge or memory_notes is not None:
-        state.retrieval = prepare_context(topic.strip(), use_knowledge=use_knowledge, memory_notes=memory_notes)
+        with observe("retrieve-context", **{"langfuse.observation.type": "retriever"}) as metrics:
+            state.retrieval = prepare_context(topic.strip(), use_knowledge=use_knowledge, memory_notes=memory_notes)
+            metrics["starter.knowledge_hits"] = len(state.retrieval.knowledge)
+            metrics["starter.memory_notes"] = len(state.retrieval.memory)
     flow = ArticleFlow(initial_state=state, tracing=False, suppress_flow_events=True)
     flow.kickoff()
     final = flow.state

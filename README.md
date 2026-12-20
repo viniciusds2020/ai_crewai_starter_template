@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v1.4
+# CrewAI Starter Template — v2.0
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -11,11 +11,14 @@ flowchart TD
     M[MCP stdio] --> S
     S --> B
     B --> K[Opt-in local RAG]
-    K --> Q[Qdrant sparse index]
+    K --> Q[Qdrant sparse or dense index]
+    K --> O[Optional Ollama embeddings]
     K --> U[DuckDB chunk metadata]
     B --> N[Opt-in session memory]
+    N --> P[SQLite optional persistence]
     B --> C[Run YAML-driven Crew]
     C --> D[Researcher and Writer]
+    B -. metadata traces .-> L[Langfuse self-hosted or Cloud]
     D --> E[Validate Article and source policy]
     E --> F{Route}
     F -->|Accepted| G[Markdown or JSON]
@@ -27,7 +30,7 @@ CrewAI Flows orchestrates the original sequential Crew. The researcher uses a bo
 
 ## Installation
 
-Python 3.11–3.13 is required for the v1.4 dependency set; Python 3.12 is recommended and tested.
+Python 3.11–3.13 is required for the v2.0 dependency set; Python 3.12 is recommended and tested.
 
 ```bash
 python -m venv .venv
@@ -121,7 +124,7 @@ REST and MCP share the same service and Flow. Each process limits concurrent gen
 
 ## Local knowledge and RAG
 
-The opt-in knowledge adapter builds a small **Qdrant local in-memory sparse vector index** and a **DuckDB in-memory metadata table** per generation. It uses normalized hashed token counts (lexical similarity), not a semantic neural embedding model, so it requires no embedding API or model downloads. CrewAI receives the top matching evidence through task inputs, and local citations are checked against the actual retrieved document/chunk IDs.
+The opt-in knowledge adapter uses **Qdrant local** and **DuckDB chunk metadata**. Lexical mode (default) uses normalized hashed token counts and needs no embedding provider. Semantic mode uses dense cosine vectors from an operator-managed Ollama server. It replaces lexical retrieval rather than combining the two. CrewAI receives the top matching evidence through task inputs, and local citations are checked against the actual retrieved document/chunk IDs.
 
 To try it, create the ignored local knowledge directory and copy the synthetic reference:
 
@@ -131,7 +134,7 @@ cp examples/knowledge/architecture.md knowledge/
 python main.py --topic "CrewAI workflow agents" --output my-blog.json --use-knowledge --require-sources
 ```
 
-On Windows, use `Copy-Item examples/knowledge/architecture.md knowledge/`. The operator can configure `STARTER_KNOWLEDGE_DIR` in .env; remote callers cannot choose file paths. The loader reads only direct, non-hidden UTF-8 .md and .txt files, excludes symlinks, and rejects corpora exceeding 32 files, 64 KiB per file or 256 chunks. Chunks are up to 800 characters with 100-character overlap. At most four matching excerpts are sent to the crew. The index is recreated on each execution; no vector data is persisted.
+On Windows, use `Copy-Item examples/knowledge/architecture.md knowledge/`. The operator can configure `STARTER_KNOWLEDGE_DIR` in .env; remote callers cannot choose file paths. The loader reads only direct, non-hidden UTF-8 .md and .txt files, excludes symlinks, and rejects corpora exceeding 32 files, 64 KiB per file or 256 chunks. Chunks are up to 800 characters with 100-character overlap. At most four matching excerpts are sent to the crew. By default the index is recreated per execution. Set `STARTER_STATE_DIR=state` to persist and reuse Qdrant and DuckDB data; corpus or embedding configuration changes trigger a rebuild. A local file lock serializes index access.
 
 REST and MCP generation accept `"use_knowledge": true`. Local citations are separate from HTTP sources, for example:
 
@@ -155,13 +158,119 @@ Without a session token, generation remains stateless. Authenticated API clients
 
 Pass the returned token as `"memory_session": "<token>"` in an article request. The MCP server provides `create_memory_session` and `forget_memory_session` tools with equivalent contracts. Keep tokens private. Unknown, expired or forgotten tokens are rejected (HTTP 404).
 
-Memory stores up to the last five successful generation notes while a session is active (bounded topic, title and up to 500 content characters) in process memory. Sessions have a one-hour lifetime and a 64-session capacity; expired entries are pruned on access. Memory is not persisted, is lost on restart, and is not shared between separate REST or MCP processes or workers. A deleted session cannot be read again. If a session is forgotten or expires while a generation is running, the result is not saved to session memory. Previous notes are sent as unverified context, never as independent citations.
+Memory stores up to the last five successful generation notes while a session is active (bounded topic, title and up to 500 content characters) in process memory by default. Sessions have a one-hour lifetime and a 64-session capacity; expired entries are pruned on access. Set `STARTER_STATE_DIR=state` to persist hashed session IDs and notes in SQLite and share sessions across processes using the same local filesystem. Without it, sessions are lost on restart. A deleted session cannot be read again. If a session is forgotten or expires while a generation is running, the result is not saved to session memory. Previous notes are sent as unverified context, never as independent citations.
 
 ### Local-context privacy
 
 Enabling knowledge or using a memory session disables public web tools, including for an empty session. In this mode, `--require-sources` or `require_sources: true` requires a verified local knowledge citation, not a URL or memory note. Combine memory with knowledge when sources are required.
 
-**Local retrieval and memory do not mean local inference.** Retrieved excerpts, filenames, prior notes and the topic are still sent to the configured Groq LLM. Use only data authorized for that provider. Do not use real sensitive customer data or credentials. The knowledge directory is shared among authorized users of a trusted local process, not tenant-isolated. Prompts are not a production security boundary. This release uses explicit application-level knowledge and memory adapters with native CrewAI agents and Flows; it does not enable CrewAI's default native Knowledge/Memory storage or remote embedding providers.
+**Local retrieval and memory do not mean local inference.** Retrieved excerpts, filenames, prior notes and the topic are still sent to the configured Groq LLM. Use only data authorized for that provider. Do not use real sensitive customer data or credentials. The knowledge directory is shared among authorized users of a trusted local process, not tenant-isolated. Prompts are not a production security boundary. This release uses explicit application-level knowledge and memory adapters with native CrewAI agents and Flows; it does not enable CrewAI's default native Knowledge/Memory storage or implicitly managed embedding providers. Semantic mode sends document chunks and queries to the configured Ollama endpoint; keep it trusted and local.
+
+## v2.0 — deployment and observability
+
+### Persistent mode
+
+Set `STARTER_STATE_DIR=state` in .env. This creates `knowledge.duckdb`,
+`qdrant/`, and `sessions.sqlite3` when used. Keep the state directory private,
+on a local filesystem, and outside the knowledge directory. The index is
+fingerprinted by chunk contents and embedding configuration, and rebuilt if
+the corpus changes. If you replace model weights without changing the model
+identifier, stop all processes and remove the Qdrant and DuckDB index files to
+force reindexing (do not remove sessions unless intended). Sensitive source
+text and notes are persisted unencrypted; logical deletion/expiry is not
+secure erasure. Protect disks, backups, volume access and session tokens.
+Single-host persistence is not a distributed database or job queue.
+
+### Semantic embeddings (optional)
+
+Install [Ollama](https://docs.ollama.com/) on a trusted local machine and run:
+
+```bash
+ollama pull nomic-embed-text
+ollama serve
+```
+
+If Ollama is already running, skip the serve command. In .env:
+
+```dotenv
+STARTER_RETRIEVAL_MODE=semantic
+STARTER_EMBEDDING_URL=http://127.0.0.1:11434
+STARTER_EMBEDDING_MODEL=nomic-embed-text
+STARTER_STATE_DIR=state
+```
+
+Semantic queries are embedded locally by the configured service; document
+vectors are cached in persistent mode. The adapter fails closed on malformed
+embeddings or a failed embedding request, rather than silently falling back.
+Positive cosine scores are ranked, not calibrated confidence; review retrieval
+quality on your own corpus. This is dense retrieval, not hybrid search.
+
+### Langfuse self-hosted or Cloud (optional)
+
+Use an existing Langfuse instance that supports v4 OTLP ingestion. For a fresh
+self-hosted installation follow the official
+[Langfuse Docker Compose guide](https://langfuse.com/self-hosting/deployment/docker-compose).
+This repository does not duplicate or pin the separate Langfuse infrastructure.
+Create a project and API key there, then configure locally:
+
+```dotenv
+STARTER_TELEMETRY=true
+LANGFUSE_BASE_URL=http://localhost:3000
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_SECRET_KEY=sk-lf-...
+# optionally provide your current provider rates, USD per million tokens
+STARTER_INPUT_USD_PER_MTOK=
+STARTER_OUTPUT_USD_PER_MTOK=
+```
+
+The template sends explicit OTLP HTTP JSON spans to
+`/api/public/otel/v1/traces` with the v4 ingestion header.
+Traces include flow latency/status, retrieval hit counts, attempt timing,
+and CrewAI aggregate token usage when exposed. Estimated cost is calculated
+only from operator-supplied rates; it is not provider billing and excludes
+unreported usage. Counts/cost are metadata, not individual LLM generation
+observations. A JSON execution summary is written to stderr when enabled.
+No topic, prompt, document, generated article, memory token or raw provider
+error is intentionally exported by this adapter. Export failure is nonfatal;
+it is synchronous, with a bounded HTTP timeout, and has no durable retry queue.
+Native CrewAI telemetry remains disabled by default. The live Langfuse server
+must be validated in your deployment.
+
+### Docker Compose
+
+Copy .env.example to .env and configure both Groq and service API keys.
+Create `knowledge/` (see above) before running:
+
+```bash
+docker compose up --build -d
+curl http://127.0.0.1:8000/health
+docker compose logs -f api
+```
+
+The API binds to loopback; documents are mounted read-only and a named
+volume persists the index and sessions. The container runs as a non-root UID
+10001. Ensure knowledge files are readable by that UID. MCP remains a local
+stdio process (not exposed as a web endpoint). If Ollama or Langfuse run on
+your host, use `http://host.docker.internal:11434` or
+`http://host.docker.internal:3000` respectively, and ensure host networking
+allows the container to reach these services. Do not publicly expose them.
+`docker compose down` preserves the state volume; `down -v` deletes it.
+The supplied deployment is a single-host starting point, not a hardened
+multi-tenant production architecture.
+
+### Retrieval regression evaluation and CI
+
+```bash
+python -m crewai_starter.evaluate
+python -m unittest discover -s tests -v
+```
+
+The deterministic lexical fixture reports Recall@4, MRR@4 and abstention
+accuracy over four synthetic queries. It requires no inference credentials.
+It is a small regression check, not a measure of real corpus accuracy or
+article factuality. GitHub Actions runs tests, dependency checks, the
+evaluation and a Docker build/liveness smoke check on PRs and main pushes.
+Real Groq/Ollama/Langfuse integrations require separate live validation.
 
 ## Flow policies
 
@@ -173,7 +282,7 @@ Create the output directory first. The maximum number of crew attempts is 2 by d
 
 `--require-sources` checks that at least one source is reported; it does not independently verify sources. By default, an empty source list is allowed as in v1.1.
 
-The Flow keeps typed in-memory state (topic, attempts, status, final article, and sanitized failure code). State is not durably persisted by this template; credentials and raw provider errors are not stored there. Native tracing is disabled in the Flow. Use a new Flow instance per run.
+The Flow keeps typed in-memory state (topic, attempts, status, final article, and sanitized failure code). State is not durably persisted by this template; credentials and raw provider errors are not stored there. Native CrewAI tracing is disabled in the Flow; the optional application telemetry below exports metadata only. Use a new Flow instance per run.
 
 For Python integration, use `run_article_flow`:
 
@@ -227,6 +336,10 @@ crewai_starter/
   knowledge.py
   retrieval.py
   memory.py
+  storage.py
+  embeddings.py
+  observability.py
+  evaluate.py
   api.py
   mcp_server.py
   config/
@@ -239,6 +352,7 @@ tests/
   test_api.py
   test_mcp.py
   test_knowledge_memory.py
+  test_v2.py
 ```
 
 ## Tests
@@ -264,8 +378,9 @@ Tests cover real CrewAI construction and native Flow routing without provider ca
 - v1.2: native CrewAI Flows, typed state, conditional routing and bounded retries.
 - v1.3: authenticated local FastAPI, MCP stdio and a shared generation service.
 - v1.4: local lexical-vector RAG, grounded chunk citations, opt-in session memory.
-- Future: semantic embeddings, persistent retrieval, observability and deployment.
+- v2.0: optional persistent index and sessions, semantic retrieval via Ollama, metadata-only Langfuse tracing, Docker Compose and CI.
+- Future: hybrid ranking, distributed jobs and authorization, benchmark datasets and production load testing.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v1.4 adiciona RAG lexical vetorial local com Qdrant e DuckDB, citações por fragmento e memória optativa por sessão, mantendo a API REST e o MCP local. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.0 adiciona persistência opcional, RAG semântico via Ollama, observabilidade Langfuse, testes de recuperação, Docker e CI, mantendo a API REST e o MCP local. Os testes automatizados não exigem credenciais reais.

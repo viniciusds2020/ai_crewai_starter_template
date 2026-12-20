@@ -1,4 +1,4 @@
-"""Opt-in, bounded, process-local session memory; no automatic cross-session sharing."""
+"""Opt-in, bounded, session session memory; no automatic cross-session sharing."""
 from collections import deque
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -94,4 +94,91 @@ class MemoryStore:
             return self._sessions.pop(self._key(token), None) is not None
 
 
-memory_store = MemoryStore()
+
+
+class PersistentMemoryStore(MemoryStore):
+    """SQLite transactions serialize session lifecycle across local processes."""
+    def __init__(self, path, *, ttl_seconds=3600, capacity=64):
+        super().__init__(ttl_seconds=ttl_seconds, capacity=capacity)
+        self.path = path
+
+    def _transaction(self):
+        from contextlib import contextmanager
+        import sqlite3
+        from time import time
+
+        @contextmanager
+        def transaction():
+            db = sqlite3.connect(self.path, timeout=10)
+            try:
+                db.execute("PRAGMA foreign_keys=ON")
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("CREATE TABLE IF NOT EXISTS sessions (key TEXT PRIMARY KEY, expires REAL)")
+                db.execute("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, key TEXT REFERENCES sessions(key) ON DELETE CASCADE, note TEXT)")
+                db.execute("DELETE FROM sessions WHERE expires <= ?", (time(),))
+                yield db
+                db.commit()
+            except BaseException:
+                db.rollback()
+                raise
+            finally:
+                db.close()
+        return transaction()
+
+    def create(self):
+        from time import time
+        token = token_urlsafe(32)
+        with self._transaction() as db:
+            if db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] >= self.capacity:
+                raise MemoryCapacityError("Memory session capacity reached.")
+            db.execute("INSERT INTO sessions VALUES (?, ?)", (self._key(token), time() + self.ttl_seconds))
+        return MemorySession(memory_session=token, expires_in_seconds=self.ttl_seconds)
+
+    def read(self, token):
+        key = self._key(token)
+        with self._transaction() as db:
+            exists = db.execute("SELECT 1 FROM sessions WHERE key=?", (key,)).fetchone()
+            rows = db.execute("SELECT note FROM notes WHERE key=? ORDER BY id", (key,)).fetchall()
+        if not exists:
+            raise MemorySessionError("Unknown or expired memory session.")
+        return [MemoryNote.model_validate_json(row[0]) for row in rows]
+
+    def remember(self, token, topic, title, content):
+        key = self._key(token)
+        with self._transaction() as db:
+            if not db.execute("SELECT 1 FROM sessions WHERE key=?", (key,)).fetchone():
+                return False
+            note = MemoryNote(topic=topic[:500], title=title[:200], excerpt=content[:500])
+            db.execute("INSERT INTO notes(key, note) VALUES (?, ?)", (key, note.model_dump_json()))
+            db.execute("DELETE FROM notes WHERE key=? AND id NOT IN (SELECT id FROM notes WHERE key=? ORDER BY id DESC LIMIT 5)", (key, key))
+        return True
+
+    def forget(self, token):
+        with self._transaction() as db:
+            return db.execute("DELETE FROM sessions WHERE key=?", (self._key(token),)).rowcount > 0
+
+
+class ConfiguredMemoryStore:
+    """Resolve persistence lazily, after .env loading; ephemeral by default."""
+    def __init__(self):
+        self.local = MemoryStore()
+
+    def _store(self):
+        from .storage import state_directory
+        directory = state_directory()
+        return PersistentMemoryStore(directory / "sessions.sqlite3") if directory else self.local
+
+    def create(self):
+        return self._store().create()
+
+    def read(self, token):
+        return self._store().read(token)
+
+    def remember(self, token, topic, title, content):
+        return self._store().remember(token, topic, title, content)
+
+    def forget(self, token):
+        return self._store().forget(token)
+
+
+memory_store = ConfiguredMemoryStore()
