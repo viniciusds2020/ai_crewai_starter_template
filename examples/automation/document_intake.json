@@ -1,0 +1,1 @@
+{"batch":{"workflow":"document_intake","records":[{"record_id":"doc-001","category":"legal","metadata_complete":true},{"record_id":"doc-002","category":"unknown","metadata_complete":true},{"record_id":"doc-003","category":"invoice","metadata_complete":false}]}}

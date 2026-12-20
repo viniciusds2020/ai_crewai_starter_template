@@ -17,9 +17,9 @@ Role=Literal["reader","writer","analyst","operator","auditor"]
 Classification=Literal["public","internal","confidential","restricted"]
 CAPABILITIES={
     "reader":{"knowledge","graph"},
-    "writer":{"knowledge","graph","generate"},
-    "analyst":{"catalog","data_query"},
-    "operator":{"status_global","ingest"},
+    "writer":{"knowledge","graph","generate","automation"},
+    "analyst":{"catalog","data_query","automation"},
+    "operator":{"status_global","ingest","automation"},
     "auditor":{"audit"},
 }
 ID=r"^[A-Za-z0-9_-]{1,64}$"

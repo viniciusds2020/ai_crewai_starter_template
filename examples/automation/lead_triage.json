@@ -1,0 +1,1 @@
+{"batch":{"workflow":"lead_triage","records":[{"record_id":"lead-001","qualified":true,"consent_to_contact":true},{"record_id":"lead-002","qualified":true,"consent_to_contact":false},{"record_id":"lead-003","qualified":false,"consent_to_contact":true}]}}

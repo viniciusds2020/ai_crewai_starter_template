@@ -1,0 +1,1 @@
+{"batch":{"workflow":"invoice_reconciliation","tolerance_cents":1,"records":[{"record_id":"inv-001","expected_cents":10000,"received_cents":10001},{"record_id":"inv-002","expected_cents":5000,"received_cents":4000}]}}
