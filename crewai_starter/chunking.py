@@ -20,7 +20,7 @@ from .multimodal.snapshot import load_documents as load_media_documents
 Profile = Literal["generic", "legal", "technical", "structured", "long_document", "petition",
                   "linkedin", "instagram", "facebook", "x", "enterprise", "code", "api", "multimodal", "image", "table", "diagram"]
 PROFILES = get_args(Profile)
-Strategy = Literal["search", "overview", "summary", "graph"]
+Strategy = Literal["search", "overview", "summary", "graph", "agentic"]
 MAX_FILES = 32
 MAX_BYTES = 512 * 1024
 MAX_BINARY_BYTES = 10 * 1024 * 1024

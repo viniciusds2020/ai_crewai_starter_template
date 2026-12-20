@@ -71,6 +71,8 @@ def run_article(
                              if context.strategy == "overview" else
                              "local context only; web tools disabled; extractive section summary, bounded coverage"
                              if context.strategy == "summary" else
+                             "local only; agentic evidence passed lexical coverage, not factual verification; cite original evidence for every facet and acknowledge uncertainty"
+                             if context.strategy == "agentic" else
                              "local context only; web tools disabled" if context.restricted else "public web"),
             "knowledge_context": context.knowledge_json(),
             "memory_context": context.memory_json(),

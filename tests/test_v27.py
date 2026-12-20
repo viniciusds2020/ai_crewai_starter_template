@@ -112,6 +112,23 @@ class GovernanceTests(unittest.TestCase):
         self.assertFalse((self.root/"state").exists())
         self.assertIsNone(__import__("crewai_starter.governance.policy",fromlist=["_context"])._context.get())
 
+    def test_agentic_rules_only_and_no_cross_tenant_evidence(self):
+        with patch.dict(os.environ,{"STARTER_AGENTIC_PLANNER":"crewai"}), patch(
+                "crewai_starter.agentic.retriever.build_planner_crew",side_effect=AssertionError("external planner")) as planner, patch(
+                "crewai_starter.embeddings.OllamaEmbeddings.encode",side_effect=AssertionError("external embedding")), patch(
+                "crewai_starter.knowledge.tei_scores",side_effect=AssertionError("external rerank")):
+            a=self.query("alice",topic="ALPHAONLY and BETAONLY",strategy="agentic")
+            b=self.query("bob",topic="ALPHAONLY and BETAONLY",strategy="agentic")
+            for result, own, other in [(a,"ALPHAONLY","BETAONLY"),(b,"BETAONLY","ALPHAONLY")]:
+                self.assertEqual(result.status_code,200,result.text)
+                body=result.json()
+                self.assertEqual(body["agentic_report"]["planner"],"rules")
+                self.assertEqual(body["agentic_report"]["status"],"partial")
+                self.assertIn(own,str(body["hits"]))
+                self.assertNotIn(other,str(body["hits"]))
+            planner.assert_not_called()
+        self.assertFalse((self.root/"state").exists())
+
     def test_graph_and_scope_counts(self):
         for name,label,other in [("alice","Alpha","Beta"),("bob","Beta","Alpha")]:
             r=self.client.post("/v1/graph/query",json={"topic":"Queue"},headers=self.headers(name))

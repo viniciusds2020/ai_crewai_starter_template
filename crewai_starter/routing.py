@@ -105,7 +105,7 @@ def _crewai_route(topic):
 
 def resolve_route(topic: str, profile: ProfileSelector | None = None,
                   strategy: Strategy = "search") -> RouteDecision:
-    if strategy not in {"search", "overview", "summary", "graph"}:
+    if strategy not in {"search", "overview", "summary", "graph", "agentic"}:
         raise ConfigurationError("Unknown knowledge strategy.")
     if profile != "auto":
         if profile is not None and profile not in PROFILES:

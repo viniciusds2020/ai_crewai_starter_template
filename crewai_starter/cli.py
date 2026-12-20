@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Reject articles with no reported sources.")
     parser.add_argument("--use-knowledge", action="store_true", help="Retrieve local knowledge; disable public web search.")
     parser.add_argument("--knowledge-profile", choices=(*PROFILES, "auto"), help="Choose a curated profile, or auto-route.")
-    parser.add_argument("--knowledge-strategy", choices=["search", "overview", "summary", "graph"], default="search")
+    parser.add_argument("--knowledge-strategy", choices=["search", "overview", "summary", "graph", "agentic"], default="search")
     parser.add_argument("--verbose", action="store_true", help="Enable detailed agent output.")
     args = parser.parse_args(argv)
     if not args.use_knowledge and (args.knowledge_profile or args.knowledge_strategy != "search"):
