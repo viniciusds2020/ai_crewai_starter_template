@@ -32,6 +32,8 @@ class KnowledgeHit(KnowledgeCitation):
     matched_excerpt: str | None = None
     matched_locator: str | None = None
     rerank_score: float | None = None
+    graph_hops: int | None = None
+    graph_reason: str | None = None
 
 
 def verified_citations(citations, hits):
@@ -162,7 +164,7 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
     profile, strategy = decision.profile, decision.strategy
     if not 1 <= limit <= (20 if strategy == "summary" else 5):
         raise ValueError("Knowledge hit limit must be 1–5 (1–20 for summaries).")
-    if profile is not None and profile not in PROFILES or strategy not in {"search", "overview", "summary"}:
+    if profile is not None and profile not in PROFILES or strategy not in {"search", "overview", "summary", "graph"}:
         raise ConfigurationError("Unknown knowledge profile or strategy.")
     mode = os.getenv("STARTER_RETRIEVAL_MODE", "lexical")
     if mode not in {"lexical", "semantic", "bm25", "hybrid"}:
@@ -178,6 +180,21 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
         return _overview(list(eligible.values()), limit)
     if strategy == "summary":
         return _section_summary(list(eligible.values()), limit)
+    graph_hits = []
+    if strategy == "graph":
+        from .graph.index import GraphIndex
+        with observe("graph-retrieval", **{"starter.graph_hops": 2}) as metrics:
+            graph = GraphIndex(list(eligible.values()))
+            walk = graph.walk(topic)
+            metrics["starter.graph_nodes"] = len(graph.nodes)
+            metrics["starter.graph_relations"] = len(graph.relations)
+            metrics["starter.graph_matches"] = len(walk.evidence)
+            for chunk_id, depth, reason in walk.evidence[:limit]:
+                hit = _hit(graph.chunks[chunk_id], 1 / (1 + depth))
+                hit.graph_hops, hit.graph_reason = depth, reason
+                graph_hits.append(hit)
+        if len(graph_hits) >= limit:
+            return graph_hits
     options = RetrievalOptions.from_env()
     with observe("chunk-units", **{"starter.chunking": options.chunking,
                                   "starter.parent_child": options.parent_child}) as metrics:
@@ -191,7 +208,7 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
     encoder = OllamaEmbeddings() if dense else None
     query = encoder.encode([topic])[0] if encoder else (lexical_vector(topic) if mode == "lexical" else None)
     if mode == "lexical" and not query.indices:
-        return []
+        return graph_hits
     vector_scores = {}
     if mode != "bm25":
         # Persist one full-corpus index; profile selection never rebuilds it.
@@ -285,10 +302,16 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
                 heading = len(terms.intersection(tokens(eligible[i].section))) / max(len(terms),1)
                 rerank_scores[i] = coverage + .5 * heading + .25 * bool(phrase and phrase in text) + .2/rank
         ranked = sorted(pool, key=lambda i: (order(i)[0], -rerank_scores[i], order(i)[1], i)) + ranked[len(pool):]
-    result = []
-    for i in ranked[:limit]:
+    result = list(graph_hits)
+    existing = {(hit.document, hit.chunk_id) for hit in result}
+    for i in ranked:
+        if len(result) >= limit:
+            break
         unit = units[i-1]
         hit = _hit(unit.evidence, scores[i])
+        if (hit.document, hit.chunk_id) in existing:
+            continue
+        existing.add((hit.document, hit.chunk_id))
         if unit.search != unit.evidence:
             hit.matched_chunk_id = unit.search.chunk_id
             hit.matched_excerpt = unit.search.excerpt

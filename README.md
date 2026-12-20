@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v2.4
+# CrewAI Starter Template — v2.5
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -21,6 +21,9 @@ flowchart TD
     ES --> ESn[Atomic enterprise snapshot]
     ESn --> K
     K --> J[Profile-aware semantic or fixed chunks]
+    J --> KG[Opt-in typed knowledge graph]
+    KG --> GE[Bounded multi-hop evidence]
+    GE --> B
     J --> RR[Parent-child and optional reranking]
     J --> Q[Qdrant sparse or dense index]
     K --> O[Optional Ollama embeddings]
@@ -940,6 +943,123 @@ contents, pipelines or attachments. APIs are validated against simulated
 responses; verify your tenant endpoints, scopes and API response shapes in
 an approved non-production environment before relying on live sync.
 
+## v2.5 — knowledge graph and GraphRAG
+
+An opt-in, local, lightweight knowledge graph built from the **current**
+approved RAG chunks (including the enterprise snapshot). CrewAI remains the
+generation orchestrator. No graph database, additional package, credentials,
+LLM extraction or remote graph service is required. This is a bounded local
+graph-assisted RAG implementation, not a reproduction of Microsoft's
+GraphRAG community detection/global-summary pipeline.
+
+### Entity and relationship engineering
+
+The operator curates typed cross-document identities in the original
+Markdown/TXT or normalized enterprise text. Example:
+
+```text
+KG: service:Checkout | calls | service:Billing
+KG: service:Billing | depends_on | database:Ledger
+[[database:Ledger]]
+```
+
+The first two lines are explicit, directed relationship assertions supported
+by their original source chunk. The last is an entity mention, not a
+relationship. Put related annotations in separate documents for multi-hop
+retrieval. The graph never treats mere co-occurrence as a factual link.
+
+| Entity kinds (examples) | Predicates (examples) |
+|---|---|
+| service, system, database, endpoint, api | calls, depends_on, uses, implements |
+| law, article, policy, document | references, governed_by, supersedes |
+| team, person, organization | owned_by, part_of |
+| table, dataset, procedure, ticket, error, equipment | produces, consumes, resolves, applies_to |
+
+Full allowlists are in `crewai_starter/graph/index.py`. Unknown predicates
+or types are not interpreted as relationships. Normalize identity by kind
+and Unicode NFKC/case-folded exact name. Authors must disambiguate names that
+refer to different organizations or tenants. Automatic rule extraction
+recognizes issue keys, normalized OpenAPI operation headings and normalized
+Python symbol headings. Automatic IDs are document-scoped to avoid false
+cross-tenant or cross-repository merges. Use explicit typed tags to link
+identities across documents. No arbitrary prose relation extraction, external
+ontology reconciliation, synonym inference, or LLM-generated triples.
+
+### Offline inspection and graph-assisted retrieval
+
+From the repository root (PowerShell: `$env:STARTER_KNOWLEDGE_DIR = "examples/graph"`):
+
+```bash
+export STARTER_KNOWLEDGE_DIR=examples/graph
+export STARTER_ENTERPRISE_SNAPSHOT=
+python -m crewai_starter.graph --topic "Checkout" --profile enterprise --hops 2
+python -m crewai_starter.inspect_knowledge --topic "Checkout" --profile enterprise --strategy graph
+python -m crewai_starter.graph.evaluate
+```
+
+The example follows Checkout → Billing → Ledger, identifies the original
+supporting chunks and retrieves the Ledger maintenance document even though
+it does not mention Checkout. The CLI inspection output is portable JSON.
+
+Graph inspection accepts 0–3 hops with optional explicit profile. The
+generation strategy `graph` uses two hops. It selects exact entity aliases
+from the question, traverses directed edges in either direction for discovery
+(preserving the original direction), retrieves supporting relationship
+chunks before entity mentions, and fills remaining top-K slots from the
+configured existing search mode (lexical/BM25/semantic/hybrid). Graph scores
+are heuristic 1/(1+hop), not probabilities or comparable to vector/BM25
+scores. Fallback scores retain their original meaning. No graph anchors
+means ordinary search for generation; graph-only inspection returns an empty
+neighborhood. Explicit GraphRAG selection is required; normal search,
+overview, and summary are unchanged. Use a broad profile or no profile for
+intentional cross-domain traversal.
+
+```bash
+python main.py --topic "What does Checkout depend on?" --use-knowledge --knowledge-profile enterprise --knowledge-strategy graph --require-sources --output graph-answer.json
+```
+
+The generation example requires an approved Groq key, as before.
+Returned graph hits include `graph_hops` and `graph_reason`. Citations
+remain original chunks validated by the Flow, not invented graph references.
+Graph relations are claims from documents, not automatically verified facts.
+Review conflicting assertions and source freshness.
+
+### REST and MCP
+
+- Authenticated `POST /v1/graph/query` (same service key as other routes).
+- MCP stdio tool `query_knowledge_graph` (same local trust boundary).
+- Both accept the same typed input and return seed IDs, nodes with original
+  citations, directed edge assertions with citations, supporting chunks,
+  graph counts, and a truncation indicator:
+
+```json
+{"topic":"Checkout","profile":"enterprise","hops":2,"limit":10}
+```
+
+For REST/MCP article generation, set `use_knowledge: true` and
+`knowledge_strategy: "graph"` on the existing generation request.
+Neither graph inspection nor retrieval accepts caller paths, Cypher/SPARQL,
+arbitrary tools, or mutation commands. Inspection does not call any LLM.
+Graph metadata-only tracing uses the existing Langfuse instrumentation.
+
+### Bounds and security
+
+- Rebuild in memory from current chunks per request; no separate stale graph
+  database, no graph migration. Enterprise missing/expired snapshots still
+  fail closed. Profile filtering happens **before** graph construction.
+- At most 4,096 nodes, 8,192 evidence-backed relation assertions and 16,384
+  node/chunk mentions; exceeding these construction limits fails explicitly.
+- At most 8 exact seeds, 12 adjacent assertions examined per node, 40 visited
+  nodes, 40 returned assertions, 3 hops, 3 node citations per node, and 20
+  inspection evidence hits. Queries can be truncated; graph-only responses
+  report this. Generation returns at most the usual five source hits.
+- Graph traversal is not proof of transitive relationships; distinguish
+  observed edges from deductions. The template does not implement a
+  production ontology, graph database, ACL mirroring, DLP, or community
+  summaries. Preserve the v2.4 single-trust-domain restriction.
+- The synthetic benchmark measures only multi-hop document retrieval on a
+  tiny curated corpus; it is not an LLM accuracy or production benchmark.
+
 ## Security and privacy
 
 - Never commit credentials, customer data or confidential reports.
@@ -960,8 +1080,9 @@ an approved non-production environment before relying on live sync.
 - v2.2: optional rules/native CrewAI routing, semantic sub-chunking, parent-child retrieval, local or TEI reranking.
 - v2.3: curated structured snapshots, tool-free Text-to-SQL, validated SELECT execution, CSV/Excel/Parquet/DuckDB/SQLite, optional PostgreSQL/SQL Server connectors and dbt metadata.
 - v2.4: approved enterprise connectors, normalized code/API knowledge, atomic freshness-checked snapshots, source provenance, REST/MCP status.
-- Future: incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, graph retrieval, distributed jobs and authorization, larger benchmark datasets and production load testing.
+- v2.5: typed entities and explicit evidence-backed relationships, bounded GraphRAG traversal, graph inspection REST/MCP/CLI, synthetic multi-hop benchmark.
+- Future: graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.4 adiciona ingestão corporativa somente leitura, snapshots com validade, proveniência e perfis de código/API, preservando o catálogo estruturado e Text-to-SQL da v2.3 e o RAG avançado da v2.2. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.5 adiciona grafo de conhecimento tipado, recuperação multi-hop com evidências, consultas REST/MCP/CLI e benchmark GraphRAG, mantendo a ingestão corporativa da v2.4, Text-to-SQL da v2.3 e RAG avançado da v2.2. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.

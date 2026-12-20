@@ -16,10 +16,11 @@ ProfileSelector = Profile | Literal["auto"]
 class RouteChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     profile: Profile | None
-    strategy: Strategy
+    strategy: Literal["search", "overview", "summary"]
 
 
 class RouteDecision(RouteChoice):
+    strategy: Strategy
     method: Literal["explicit", "rules", "crewai", "rules_fallback"]
 
 
@@ -100,7 +101,7 @@ def _crewai_route(topic):
 
 def resolve_route(topic: str, profile: ProfileSelector | None = None,
                   strategy: Strategy = "search") -> RouteDecision:
-    if strategy not in {"search", "overview", "summary"}:
+    if strategy not in {"search", "overview", "summary", "graph"}:
         raise ConfigurationError("Unknown knowledge strategy.")
     if profile != "auto":
         if profile is not None and profile not in PROFILES:

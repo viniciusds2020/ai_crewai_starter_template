@@ -17,7 +17,7 @@ from .enterprise.snapshot import load_documents
 Profile = Literal["generic", "legal", "technical", "structured", "long_document", "petition",
                   "linkedin", "instagram", "facebook", "x", "enterprise", "code", "api"]
 PROFILES = get_args(Profile)
-Strategy = Literal["search", "overview", "summary"]
+Strategy = Literal["search", "overview", "summary", "graph"]
 MAX_FILES = 32
 MAX_BYTES = 512 * 1024
 MAX_BINARY_BYTES = 10 * 1024 * 1024
