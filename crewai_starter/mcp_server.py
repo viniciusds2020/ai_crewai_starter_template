@@ -17,6 +17,9 @@ from .structured.service import DataError, get_catalog, query_data
 from .enterprise.contracts import EnterpriseStatus
 from .enterprise.snapshot import status as enterprise_status
 
+from .graph.service import GraphRequest, GraphResult, query_graph
+from .settings import ConfigurationError
+
 server = Server(
     "crewai-starter", version=VERSION,
     instructions="Generate research-based articles with CrewAI. Output requires human review.",
@@ -47,6 +50,9 @@ async def list_tools() -> list[types.Tool]:
                    inputSchema={"type":"object","properties":{},"additionalProperties":False},
                    outputSchema=EnterpriseStatus.model_json_schema(),
                    annotations=types.ToolAnnotations(readOnlyHint=True,openWorldHint=False)),
+        types.Tool(name="query_knowledge_graph", description="Inspect bounded local entity relationships and original corpus evidence; no LLM or remote requests.",
+                   inputSchema=GraphRequest.model_json_schema(), outputSchema=GraphResult.model_json_schema(),
+                   annotations=types.ToolAnnotations(readOnlyHint=True,openWorldHint=False)),
         types.Tool(name="get_data_catalog", description="List approved structured tables and column metadata; no data rows.",
                    inputSchema={"type":"object","properties":{},"additionalProperties":False},
                    outputSchema=DataCatalog.model_json_schema(),
@@ -65,6 +71,17 @@ def _error(message: str) -> types.CallToolResult:
 
 @server.call_tool(validate_input=False)
 async def call_tool(name: str, arguments: dict):
+    if name == "query_knowledge_graph":
+        try:
+            request = GraphRequest.model_validate(arguments)
+            result = await anyio.to_thread.run_sync(query_graph, request)
+            return result.model_dump(mode="json")
+        except ValidationError:
+            return _error("Invalid graph request.")
+        except ConfigurationError:
+            return _error("Knowledge graph unavailable; check corpus and limits.")
+        except Exception:
+            return _error("Graph query failed.")
     if name == "get_enterprise_status":
         if arguments:
             return _error("Invalid enterprise status request.")

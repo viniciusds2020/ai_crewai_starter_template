@@ -18,6 +18,9 @@ from .structured.service import DataError, get_catalog, query_data
 from .enterprise.contracts import EnterpriseStatus
 from .enterprise.snapshot import status as enterprise_status
 
+from .graph.service import GraphRequest, GraphResult, query_graph
+from .settings import ConfigurationError
+
 security = APIKeyHeader(name="X-API-Key", auto_error=False)
 _STATUS = {
     "configuration": 503, "busy": 429,
@@ -108,6 +111,14 @@ def create_app(api_key: str | None = None) -> FastAPI:
              dependencies=[Depends(require_key)])
     def get_enterprise_status():
         return enterprise_status()
+
+    @app.post("/v1/graph/query", response_model=GraphResult, tags=["knowledge-graph"],
+              dependencies=[Depends(require_key)])
+    def graph_query(request: GraphRequest):
+        try:
+            return query_graph(request)
+        except ConfigurationError:
+            raise HTTPException(503, detail="Knowledge graph unavailable; check corpus and limits.") from None
 
     return app
 

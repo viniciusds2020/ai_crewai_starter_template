@@ -11,7 +11,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--topic", required=True)
     parser.add_argument("--profile", choices=(*PROFILES, "auto"))
-    parser.add_argument("--strategy", choices=["search", "overview", "summary"], default="search")
+    parser.add_argument("--strategy", choices=["search", "overview", "summary", "graph"], default="search")
     parser.add_argument("--limit", type=int, choices=range(1, 21), default=None)
     parser.add_argument("--show-route", action="store_true")
     args = parser.parse_args()
