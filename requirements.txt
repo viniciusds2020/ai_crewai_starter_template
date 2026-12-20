@@ -1,6 +1,3 @@
-crewai
-crewai-tools
-duckduckgo-search
-langchain-community
-langchain
-langchain-groq==0.0.1
+crewai[litellm]==1.15.54
+ddgs==9.16.1
+python-dotenv==1.2.2
