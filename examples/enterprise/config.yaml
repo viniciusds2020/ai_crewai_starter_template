@@ -1,0 +1,13 @@
+# Synthetic offline example. Copy into an ignored operator directory for real data.
+sources:
+  - provider: local
+    resources:
+      - alias: incident-runbook
+        id: runbook.md
+        profile: enterprise
+      - alias: ticket-api
+        id: openapi.yaml
+        profile: api
+      - alias: ticket-code
+        id: sample.py
+        profile: code

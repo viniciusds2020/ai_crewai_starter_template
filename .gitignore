@@ -20,3 +20,7 @@ my-blog.json
 
 # Real structured data catalogs, snapshots and secrets.
 /data/
+
+# Enterprise configuration, exported documents and credentials.
+/enterprise/
+/enterprise-snapshots/

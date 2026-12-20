@@ -12,6 +12,7 @@ services:
       - starter-state:/app/state
       - ./knowledge:/app/knowledge:ro
       - ./data:/app/data:ro
+      - ./enterprise-snapshots:/app/enterprise-snapshots:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:

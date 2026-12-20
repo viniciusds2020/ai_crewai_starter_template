@@ -1,0 +1,20 @@
+openapi: 3.0.3
+info:
+  title: Synthetic ticket service
+  version: 1.0.0
+paths:
+  /tickets/{id}:
+    get:
+      operationId: getTicket
+      summary: Retrieve a ticket by identifier
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Ticket retrieved
+        '404':
+          description: Not found

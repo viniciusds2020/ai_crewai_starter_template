@@ -133,7 +133,7 @@ def build_units(chunks, options):
                 continue
             child = parent if start == 0 and end == len(parent.excerpt) else Chunk(
                 parent.document, parent.profile, parent.section,
-                f"{parent.locator} child chars {start}:{end}", excerpt)
+                f"{parent.locator} child chars {start}:{end}", excerpt, parent.source)
             units.append(RetrievalUnit(child, parent if options.parent_child else child))
             if len(units) > MAX_UNITS:
                 raise ConfigurationError("Retrieval units exceed their limit.")

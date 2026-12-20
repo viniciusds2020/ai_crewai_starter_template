@@ -14,6 +14,9 @@ from .service import ArticleRequest, ServiceError, VERSION, generate_article
 from .structured.contracts import DataCatalog, DataRequest, DataResult
 from .structured.service import DataError, get_catalog, query_data
 
+from .enterprise.contracts import EnterpriseStatus
+from .enterprise.snapshot import status as enterprise_status
+
 server = Server(
     "crewai-starter", version=VERSION,
     instructions="Generate research-based articles with CrewAI. Output requires human review.",
@@ -40,6 +43,10 @@ async def list_tools() -> list[types.Tool]:
         types.Tool(name="forget_memory_session", description="Delete a local memory session by its token.",
                    inputSchema=MemorySessionRequest.model_json_schema(),
                    outputSchema=MemoryForgotten.model_json_schema()),
+        types.Tool(name="get_enterprise_status", description="Inspect configured snapshot freshness and provider counts; no remote requests.",
+                   inputSchema={"type":"object","properties":{},"additionalProperties":False},
+                   outputSchema=EnterpriseStatus.model_json_schema(),
+                   annotations=types.ToolAnnotations(readOnlyHint=True,openWorldHint=False)),
         types.Tool(name="get_data_catalog", description="List approved structured tables and column metadata; no data rows.",
                    inputSchema={"type":"object","properties":{},"additionalProperties":False},
                    outputSchema=DataCatalog.model_json_schema(),
@@ -58,6 +65,11 @@ def _error(message: str) -> types.CallToolResult:
 
 @server.call_tool(validate_input=False)
 async def call_tool(name: str, arguments: dict):
+    if name == "get_enterprise_status":
+        if arguments:
+            return _error("Invalid enterprise status request.")
+        result = await anyio.to_thread.run_sync(enterprise_status)
+        return result.model_dump(mode="json")
     if name == "create_memory_session":
         if arguments:
             return _error("Invalid session request.")

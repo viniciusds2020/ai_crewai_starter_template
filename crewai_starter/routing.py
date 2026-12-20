@@ -25,6 +25,9 @@ class RouteDecision(RouteChoice):
 
 # Use whole words or phrases. Ties abstain instead of silently choosing a domain.
 HINTS = {
+    "enterprise": ("sharepoint", "confluence", "jira", "azure devops", "intranet", "base corporativa", "enterprise knowledge"),
+    "code": ("codigo fonte", "source code", "github", "gitlab", "funcao python"),
+    "api": ("openapi", "swagger", "endpoint", "api contract"),
     "legal": ("artigo", "art", "lei", "legislacao", "jurisprudencia", "contrato", "clausula", "decreto", "statute", "legal", "law"),
     "technical": ("manual", "runbook", "procedimento tecnico", "erro", "error", "diagnostico", "instalacao", "troubleshooting", "firmware"),
     "structured": ("sql", "csv", "sqlite", "banco de dados", "tabela", "sku", "registro", "database", "inventory"),

@@ -10,6 +10,7 @@ import unicodedata
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 from .settings import ConfigurationError
+from .enterprise.contracts import SourceRef
 from .chunking import Profile, Strategy, PROFILES, Chunk, build_chunks, MAX_BYTES, MAX_FILES, MAX_CHUNKS
 from .advanced_retrieval import RetrievalOptions, build_units, tei_scores
 from .routing import ProfileSelector, resolve_route
@@ -21,6 +22,7 @@ class KnowledgeCitation(BaseModel):
     profile: Profile = "generic"
     section: str = ""
     locator: str = ""
+    source: SourceRef | None = None
 
 
 class KnowledgeHit(KnowledgeCitation):
@@ -36,7 +38,7 @@ def verified_citations(citations, hits):
     """Replace model-supplied provenance with the actual retrieved metadata."""
     by_id = {(hit.document, hit.chunk_id): hit for hit in hits}
     return [KnowledgeCitation.model_validate(by_id[(ref.document, ref.chunk_id)].model_dump(
-        include={"document", "chunk_id", "profile", "section", "locator"})) for ref in citations]
+        include={"document", "chunk_id", "profile", "section", "locator", "source"})) for ref in citations]
 
 
 def tokens(text: str) -> list[str]:
@@ -63,7 +65,7 @@ def _search_text(chunk: Chunk) -> str:
 def _hit(chunk, score):
     return KnowledgeHit(document=chunk.document, chunk_id=chunk.chunk_id, excerpt=chunk.excerpt,
                         score=round(float(score), 6), profile=chunk.profile,
-                        section=chunk.section, locator=chunk.locator)
+                        section=chunk.section, locator=chunk.locator, source=chunk.source)
 
 
 def _bm25(topic, chunks):
@@ -194,7 +196,7 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
     if mode != "bm25":
         # Persist one full-corpus index; profile selection never rebuilds it.
         vector_name = "semantic" if dense else "lexical"
-        fingerprint = sha256(repr(("v2.2", vector_name, options.parent_child, encoder.model if encoder else None,
+        fingerprint = sha256(repr(("v2.4", vector_name, options.parent_child, encoder.model if encoder else None,
                                    encoder.url if encoder else None, len(query) if encoder else None,
                                    [(unit.search, unit.evidence.chunk_id) for unit in units])).encode()).hexdigest()
         state = state_directory()
@@ -225,10 +227,11 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
                                                          for i, v in enumerate(vectors, 1)], wait=True)
                             db.execute("BEGIN TRANSACTION")
                             db.execute("DROP TABLE IF EXISTS chunks")
-                            db.execute("CREATE TABLE chunks (point_id INTEGER PRIMARY KEY, document VARCHAR, chunk_id VARCHAR, excerpt VARCHAR, profile VARCHAR, section VARCHAR, locator VARCHAR, parent_chunk_id VARCHAR, parent_locator VARCHAR)")
-                            db.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+                            db.execute("CREATE TABLE chunks (point_id INTEGER PRIMARY KEY, document VARCHAR, chunk_id VARCHAR, excerpt VARCHAR, profile VARCHAR, section VARCHAR, locator VARCHAR, parent_chunk_id VARCHAR, parent_locator VARCHAR, source_json VARCHAR)")
+                            db.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
                                 (i, c.document, c.chunk_id, c.excerpt, c.profile, c.section, c.locator,
-                                 units[i-1].evidence.chunk_id, units[i-1].evidence.locator)
+                                 units[i-1].evidence.chunk_id, units[i-1].evidence.locator,
+                                 c.source.model_dump_json() if c.source else None)
                                 for i, c in all_chunks.items()])
                             db.execute("INSERT INTO index_version VALUES (?)", [fingerprint])
                             db.execute("COMMIT")

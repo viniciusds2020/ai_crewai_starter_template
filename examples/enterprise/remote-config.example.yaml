@@ -1,0 +1,37 @@
+# TEMPLATE ONLY: remove all sources you have not explicitly approved.
+# Credentials are environment variable names, not token values.
+sources:
+  - provider: sharepoint
+    base_url: https://graph.microsoft.com
+    token_env: ENTERPRISE_GRAPH_TOKEN
+    resources:
+      - {alias: operations-page, project: SITE_ID, id: PAGE_ID, profile: enterprise}
+  - provider: confluence
+    base_url: https://example.atlassian.net
+    auth: basic
+    username_env: ENTERPRISE_ATLASSIAN_EMAIL
+    token_env: ENTERPRISE_ATLASSIAN_TOKEN
+    resources:
+      - {alias: architecture-page, id: "123456", profile: enterprise}
+  - provider: jira
+    base_url: https://example.atlassian.net
+    auth: basic
+    username_env: ENTERPRISE_ATLASSIAN_EMAIL
+    token_env: ENTERPRISE_ATLASSIAN_TOKEN
+    resources:
+      - {alias: incident-ticket, id: DEMO-1, profile: enterprise}
+  - provider: azure_devops
+    base_url: https://dev.azure.com
+    token_env: ENTERPRISE_AZURE_DEVOPS_PAT
+    resources:
+      - {alias: work-item, project: "ORG/PROJECT", id: "123", profile: enterprise}
+  - provider: github
+    base_url: https://api.github.com
+    token_env: ENTERPRISE_GITHUB_TOKEN
+    resources:
+      - {alias: api-description, project: "OWNER/REPO", id: "docs/openapi.yaml", ref: main, profile: api}
+  - provider: gitlab
+    base_url: https://gitlab.com
+    token_env: ENTERPRISE_GITLAB_TOKEN
+    resources:
+      - {alias: service-code, project: "GROUP/PROJECT", id: "src/service.py", ref: main, profile: code}
