@@ -1,0 +1,131 @@
+"""Native CrewAI Flow for bounded, observable article generation."""
+import os
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from .configuration import DEFAULT_CONFIG_DIR
+from .crew import InvalidArticleError, run_article
+from .schemas import Article
+from .settings import ConfigurationError
+
+# Set privacy defaults before importing the CrewAI runtime.
+os.environ.setdefault("OTEL_SDK_DISABLED", "true")
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+
+from crewai.flow.flow import Flow, listen, or_, router, start
+
+FailureCode = Literal["invalid_article", "missing_sources", "configuration", "execution"]
+
+
+class ArticleFlowState(BaseModel):
+    """In-memory execution state. Credentials and raw provider errors are not stored."""
+    model_config = ConfigDict(validate_assignment=True)
+    topic: str = ""
+    config_dir: Path = DEFAULT_CONFIG_DIR
+    verbose: bool = False
+    max_attempts: int = Field(default=2, ge=1, le=3)
+    require_sources: bool = False
+    attempts: int = Field(default=0, ge=0)
+    status: Literal["pending", "running", "retrying", "succeeded", "failed"] = "pending"
+    article: Article | None = None
+    failure_code: FailureCode | None = None
+
+
+class FlowExecutionError(RuntimeError):
+    """A terminal, sanitized flow failure."""
+
+    def __init__(self, code: FailureCode, attempts: int):
+        self.code = code
+        self.attempts = attempts
+        super().__init__(f"Article flow failed ({code}) after {attempts} attempt(s).")
+
+
+class ArticleFlow(Flow[ArticleFlowState]):
+    """Orchestrate the YAML-driven crew using deterministic routing and typed state."""
+
+    @start()
+    def initialize(self):
+        self.state.status = "running"
+        self.state.attempts = 0
+        self.state.failure_code = None
+        self.state.article = None
+
+    @listen(or_(initialize, "retry"))
+    def generate(self):
+        self.state.status = "running"
+        self.state.attempts += 1
+        self.state.article = None
+        self.state.failure_code = None
+        try:
+            candidate = run_article(
+                self.state.topic, verbose=self.state.verbose, config_dir=self.state.config_dir
+            )
+            if not isinstance(candidate, Article):
+                raise InvalidArticleError("Expected Article output.")
+            # Revalidate in case a model was mutated after construction.
+            article = Article.model_validate(candidate.model_dump())
+        except ConfigurationError:
+            self.state.failure_code = "configuration"
+            return
+        except (InvalidArticleError, ValidationError):
+            self.state.failure_code = "invalid_article"
+            return
+        except Exception:
+            self.state.failure_code = "execution"
+            return
+
+        if self.state.require_sources and not article.sources:
+            self.state.failure_code = "missing_sources"
+            return
+        self.state.article = article
+
+    @router(generate)
+    def decide(self) -> Literal["accepted", "retry", "rejected"]:
+        if self.state.article is not None:
+            return "accepted"
+        if (
+            self.state.failure_code in {"invalid_article", "missing_sources"}
+            and self.state.attempts < self.state.max_attempts
+        ):
+            self.state.status = "retrying"
+            return "retry"
+        return "rejected"
+
+    @listen("accepted")
+    def complete(self) -> Article:
+        article = self.state.article
+        if article is None:
+            raise RuntimeError("Accepted route without an article.")
+        self.state.status = "succeeded"
+        return article
+
+    @listen("rejected")
+    def fail(self):
+        self.state.status = "failed"
+
+
+def run_article_flow(
+    topic: str, *, verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
+    max_attempts: int = 2, require_sources: bool = False,
+) -> Article:
+    """Run a fresh flow; only a successfully validated article may be exported."""
+    if not topic.strip():
+        raise ConfigurationError("Topic must not be empty.")
+    try:
+        state = ArticleFlowState(
+            topic=topic.strip(), config_dir=config_dir, verbose=verbose,
+            max_attempts=max_attempts, require_sources=require_sources,
+        )
+    except ValidationError:
+        raise ConfigurationError("Max attempts must be between 1 and 3.") from None
+
+    flow = ArticleFlow(initial_state=state, tracing=False, suppress_flow_events=True)
+    flow.kickoff()
+    final = flow.state
+    if final.status == "succeeded" and final.article is not None:
+        return final.article
+    if final.failure_code == "configuration":
+        raise ConfigurationError("Check your local Groq settings and YAML configuration.")
+    raise FlowExecutionError(final.failure_code or "execution", final.attempts)

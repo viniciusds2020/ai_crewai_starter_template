@@ -10,6 +10,10 @@ from .tools import build_tools
 OUTPUTS = {"text": None, "research_report": ResearchReport, "article": Article}
 
 
+class InvalidArticleError(RuntimeError):
+    """The crew finished without a validated article."""
+
+
 def build_crew(
     topic: str, settings: Settings | None = None, *,
     verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
@@ -56,7 +60,7 @@ def run_article(
         inputs={"topic": topic.strip()}
     )
     if not isinstance(result.pydantic, Article):
-        raise RuntimeError("The final task did not return a validated Article.")
+        raise InvalidArticleError("The final task did not return a validated Article.")
     return result.pydantic
 
 
