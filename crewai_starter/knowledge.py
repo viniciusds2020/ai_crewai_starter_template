@@ -11,6 +11,9 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 from .settings import ConfigurationError
 from .chunking import Profile, Strategy, PROFILES, Chunk, build_chunks, MAX_BYTES, MAX_FILES, MAX_CHUNKS
+from .advanced_retrieval import RetrievalOptions, build_units, tei_scores
+from .routing import ProfileSelector, resolve_route
+from .observability import observe
 
 class KnowledgeCitation(BaseModel):
     document: str = Field(min_length=1, max_length=255)
@@ -23,6 +26,10 @@ class KnowledgeCitation(BaseModel):
 class KnowledgeHit(KnowledgeCitation):
     excerpt: str
     score: float
+    matched_chunk_id: str | None = None
+    matched_excerpt: str | None = None
+    matched_locator: str | None = None
+    rerank_score: float | None = None
 
 
 def verified_citations(citations, hits):
@@ -138,7 +145,7 @@ def _section_summary(chunks, limit):
 
 
 def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4, *,
-                       profile: Profile | None = None, strategy: Strategy = "search") -> list[KnowledgeHit]:
+                       profile: ProfileSelector | None = None, strategy: Strategy = "search") -> list[KnowledgeHit]:
     """Profile-aware retrieval with cosine, BM25 or hybrid reciprocal rank fusion."""
     from contextlib import nullcontext
     import duckdb
@@ -149,6 +156,8 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
 
     load_dotenv(dotenv_path=Path.cwd() / ".env", override=False)
     directory = directory if directory is not None else Path(os.getenv("STARTER_KNOWLEDGE_DIR", "knowledge"))
+    decision = resolve_route(topic, profile, strategy)
+    profile, strategy = decision.profile, decision.strategy
     if not 1 <= limit <= (20 if strategy == "summary" else 5):
         raise ValueError("Knowledge hit limit must be 1–5 (1–20 for summaries).")
     if profile is not None and profile not in PROFILES or strategy not in {"search", "overview", "summary"}:
@@ -167,6 +176,14 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
         return _overview(list(eligible.values()), limit)
     if strategy == "summary":
         return _section_summary(list(eligible.values()), limit)
+    options = RetrievalOptions.from_env()
+    with observe("chunk-units", **{"starter.chunking": options.chunking,
+                                  "starter.parent_child": options.parent_child}) as metrics:
+        units = build_units(chunks, options)
+        metrics["starter.unit_count"] = len(units)
+    chunks = [unit.search for unit in units]
+    all_chunks = dict(enumerate(chunks, 1))
+    eligible = {i: chunk for i, chunk in all_chunks.items() if profile is None or chunk.profile == profile}
     bm25 = _bm25(topic, eligible) if mode in {"bm25", "hybrid"} else {}
     dense = mode in {"semantic", "hybrid"}
     encoder = OllamaEmbeddings() if dense else None
@@ -177,9 +194,9 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
     if mode != "bm25":
         # Persist one full-corpus index; profile selection never rebuilds it.
         vector_name = "semantic" if dense else "lexical"
-        fingerprint = sha256(repr(("v2.1", vector_name, encoder.model if encoder else None,
+        fingerprint = sha256(repr(("v2.2", vector_name, options.parent_child, encoder.model if encoder else None,
                                    encoder.url if encoder else None, len(query) if encoder else None,
-                                   chunks)).encode()).hexdigest()
+                                   [(unit.search, unit.evidence.chunk_id) for unit in units])).encode()).hexdigest()
         state = state_directory()
         lock = FileLock(str(state / "knowledge.lock"), timeout=30) if state else nullcontext()
         try:
@@ -208,9 +225,10 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
                                                          for i, v in enumerate(vectors, 1)], wait=True)
                             db.execute("BEGIN TRANSACTION")
                             db.execute("DROP TABLE IF EXISTS chunks")
-                            db.execute("CREATE TABLE chunks (point_id INTEGER PRIMARY KEY, document VARCHAR, chunk_id VARCHAR, excerpt VARCHAR, profile VARCHAR, section VARCHAR, locator VARCHAR)")
-                            db.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?, ?)", [
-                                (i, c.document, c.chunk_id, c.excerpt, c.profile, c.section, c.locator)
+                            db.execute("CREATE TABLE chunks (point_id INTEGER PRIMARY KEY, document VARCHAR, chunk_id VARCHAR, excerpt VARCHAR, profile VARCHAR, section VARCHAR, locator VARCHAR, parent_chunk_id VARCHAR, parent_locator VARCHAR)")
+                            db.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+                                (i, c.document, c.chunk_id, c.excerpt, c.profile, c.section, c.locator,
+                                 units[i-1].evidence.chunk_id, units[i-1].evidence.locator)
                                 for i, c in all_chunks.items()])
                             db.execute("INSERT INTO index_version VALUES (?)", [fingerprint])
                             db.execute("COMMIT")
@@ -235,4 +253,44 @@ def retrieve_knowledge(topic: str, directory: Path | None = None, limit: int = 4
     def order(i):
         exact = bool(references & _exact_refs(_search_text(eligible[i]))) if eligible[i].profile == "legal" else False
         return (-int(exact), -scores[i], i)
-    return [_hit(eligible[i], scores[i]) for i in sorted(scores, key=order)[:limit]]
+    # Keep the strongest matching child per parent before reranking, so a single
+    # parent cannot consume all top-K slots. Exact legal references retain priority.
+    ranked = []
+    seen = set()
+    for i in sorted(scores, key=order):
+        parent = units[i-1].evidence
+        key = (parent.document, parent.chunk_id)
+        if key not in seen:
+            seen.add(key)
+            ranked.append(i)
+    rerank_scores = {}
+    if options.rerank != "none" and ranked:
+        pool = ranked[:min(20, len(ranked))]
+        if options.rerank == "tei":
+            with observe("rerank", **{"langfuse.observation.type": "chain", "starter.mode": "tei",
+                                      "starter.candidates": len(pool)}):
+                remote = tei_scores(topic, [_search_text(eligible[i]) for i in pool])
+            rerank_scores = {i: remote[position] for position,i in enumerate(pool)}
+        else:
+            # Bounded local second-stage ranking: term coverage + heading match +
+            # phrase bonus + reciprocal first-stage rank. Not a learned model.
+            terms = set(tokens(topic))
+            phrase = " ".join(tokens(topic))
+            for rank,i in enumerate(pool,1):
+                text = " ".join(tokens(_search_text(eligible[i])))
+                coverage = len(terms.intersection(tokens(text))) / max(len(terms),1)
+                heading = len(terms.intersection(tokens(eligible[i].section))) / max(len(terms),1)
+                rerank_scores[i] = coverage + .5 * heading + .25 * bool(phrase and phrase in text) + .2/rank
+        ranked = sorted(pool, key=lambda i: (order(i)[0], -rerank_scores[i], order(i)[1], i)) + ranked[len(pool):]
+    result = []
+    for i in ranked[:limit]:
+        unit = units[i-1]
+        hit = _hit(unit.evidence, scores[i])
+        if unit.search != unit.evidence:
+            hit.matched_chunk_id = unit.search.chunk_id
+            hit.matched_excerpt = unit.search.excerpt
+            hit.matched_locator = unit.search.locator
+        if i in rerank_scores:
+            hit.rerank_score = round(rerank_scores[i],6)
+        result.append(hit)
+    return result

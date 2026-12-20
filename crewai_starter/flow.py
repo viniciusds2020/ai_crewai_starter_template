@@ -11,7 +11,8 @@ from .schemas import Article
 from .retrieval import RetrievalContext, prepare_context
 from .memory import MemoryNote
 from .knowledge import verified_citations
-from .chunking import Profile, Strategy
+from .chunking import Strategy
+from .routing import ProfileSelector
 from .settings import ConfigurationError
 from .observability import observe, traced_flow
 
@@ -127,7 +128,7 @@ def run_article_flow(
     topic: str, *, verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
     max_attempts: int = 2, require_sources: bool = False,
     use_knowledge: bool = False, memory_notes: list[MemoryNote] | None = None,
-    knowledge_profile: Profile | None = None, knowledge_strategy: Strategy = "search",
+    knowledge_profile: ProfileSelector | None = None, knowledge_strategy: Strategy = "search",
 ) -> Article:
     """Run a fresh flow; only a successfully validated article may be exported."""
     if not use_knowledge and (knowledge_profile is not None or knowledge_strategy != "search"):
@@ -148,6 +149,10 @@ def run_article_flow(
                                               knowledge_profile=knowledge_profile, knowledge_strategy=knowledge_strategy)
             metrics["starter.knowledge_hits"] = len(state.retrieval.knowledge)
             metrics["starter.memory_notes"] = len(state.retrieval.memory)
+            if state.retrieval.route:
+                metrics["starter.route_method"] = state.retrieval.route.method
+                metrics["starter.route_profile"] = state.retrieval.route.profile or "all"
+                metrics["starter.route_strategy"] = state.retrieval.route.strategy
     flow = ArticleFlow(initial_state=state, tracing=False, suppress_flow_events=True)
     flow.kickoff()
     final = flow.state

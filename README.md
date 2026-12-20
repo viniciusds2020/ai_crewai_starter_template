@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v2.1
+# CrewAI Starter Template — v2.2
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -10,8 +10,10 @@ flowchart TD
     R[FastAPI REST] --> S[Shared Article Service]
     M[MCP stdio] --> S
     S --> B
-    B --> K[Opt-in local RAG]
-    K --> J[Profile-aware chunking and BM25 / RRF]
+    B --> R2[Optional knowledge router]
+    R2 --> K[Opt-in local RAG]
+    K --> J[Profile-aware semantic or fixed chunks]
+    J --> RR[Parent-child and optional reranking]
     J --> Q[Qdrant sparse or dense index]
     K --> O[Optional Ollama embeddings]
     K --> U[DuckDB chunk metadata]
@@ -31,7 +33,7 @@ CrewAI Flows orchestrates the original sequential Crew. The researcher uses a bo
 
 ## Installation
 
-Python 3.11–3.13 is required for the v2.1 dependency set; Python 3.12 is recommended and tested.
+Python 3.11–3.13 is required for the v2.2 dependency set; Python 3.12 is recommended and tested.
 
 ```bash
 python -m venv .venv
@@ -257,6 +259,144 @@ sends retrieved text to the configured Groq LLM when generating an article;
 inspection alone uses no Groq inference. Use only authorized, non-sensitive
 data in your local environment and external AI providers.
 
+## v2.2 — advanced retrieval and intelligent routing
+
+All new capabilities are opt-in; ordinary v2.1 requests retain the same
+retrieval behavior, output Article contract and authenticated REST/MCP
+interfaces. The persisted vector index is automatically rebuilt once to
+migrate its metadata schema. Original base chunk IDs remain unchanged with
+fixed chunking and with parent-child expansion enabled.
+
+### Automatic domain and strategy routing
+
+Use `knowledge_profile=auto` to select one of the existing ten curated
+profiles and the search, overview or summary strategy based on the question.
+The operator chooses the classifier:
+
+```dotenv
+STARTER_ROUTER_MODE=rules
+```
+
+Rules are local, deterministic and recognize Portuguese and English hints.
+Tied/unknown domains abstain (all profiles), rather than inventing a
+classification. A selected profile with no hits does NOT fall back to
+unrelated profiles. An explicitly selected profile bypasses the router, and
+an explicitly supplied overview/summary strategy overrides the classifier.
+With auto mode, the default search strategy can be changed to summary or
+overview when the question requests it. The retrieval backend
+(lexical, bm25, semantic or hybrid) is still chosen by the operator.
+
+Alternatively set `STARTER_ROUTER_MODE=crewai`. A native CrewAI sequential
+classifier crew has a single tool-free Knowledge Router agent and a typed
+Pydantic output limited to profile and strategy. It sees only the question,
+not corpus, memory or candidate excerpts, and uses the configured Groq LLM.
+Invalid output or provider failure falls back to the offline rules. There
+is no path, SQL, command or tool execution supplied by the classifier.
+The classifier may incur additional latency and token cost. Classification
+is not an authorization boundary; an authorized user can request any
+curated profile.
+
+```bash
+python -m crewai_starter.inspect_knowledge --topic "Explique o erro E104 do manual" --profile auto --show-route
+python -m crewai_starter.inspect_knowledge --topic "Resuma o relatório" --profile auto --show-route
+```
+
+With --show-route, the inspection command returns a structured route object
+(profile, strategy, method) and hits. Without the flag it retains its
+ordinary JSON array. The inspection command is offline with lexical/BM25
+and rule routing, but may call Groq or other configured services when
+those optional modes are enabled. REST POST /v1/articles and MCP
+generate_article accept:
+
+```json
+{"topic":"Explique o artigo 5 da lei fictícia", "use_knowledge":true,
+ "knowledge_profile":"auto", "require_sources":true}
+```
+
+### Semantic sub-chunking and parent-child retrieval
+
+```dotenv
+STARTER_CHUNKING_MODE=semantic
+STARTER_SEMANTIC_THRESHOLD=0.55
+STARTER_PARENT_CHILD=true
+STARTER_RETRIEVAL_MODE=hybrid
+```
+
+Domain-aware chunks from v2.1 are the parents. Semantic mode embeds
+sentence-like source spans via the configured trusted Ollama endpoint;
+adjacent spans are grouped until cosine similarity falls below the
+threshold or the 480-character child limit would be exceeded. It never
+merges across parent boundaries. The threshold is heuristic, not calibrated
+across languages or models. An in-process one-corpus cache avoids repeating
+segmentation calls for unchanged content and encoder settings; restarting
+the process recomputes boundaries. At most 8,192 segments/units are accepted;
+structured records and social posts are always atomic. Editing model
+weights without changing its identifier requires restarting the process
+and rebuilding the vector index. Fixed mode with parent-child enabled
+uses deterministic small passages without embeddings.
+
+With parent-child enabled, retrieval indexes child passages, ranks
+matches and returns the original parent text plus matched child ID,
+locator and excerpt. Children from the same parent are deduplicated
+before top-K selection. Citations must reference the retrieved parent
+ID; a fabricated or unmatched child citation is rejected. DuckDB stores
+the parent/child identifier and locator mapping; Qdrant stores searchable
+child vectors. When semantic chunking is enabled without parent-child,
+the smaller semantic segments themselves become the cited chunks, with
+new IDs. Overview and summary continue using the original domain chunks
+for section coverage. The maximum context remains four search hits
+(five via inspection), not unlimited parent expansion.
+
+### Second-stage reranking
+
+```dotenv
+# none (default), lexical (no network), tei (learned cross-encoder service)
+STARTER_RERANK_MODE=lexical
+```
+
+First-stage retrieval remains lexical, BM25, dense, or hybrid RRF.
+After parent deduplication, rerank at most 20 candidates, using term
+coverage, heading matching, phrase matching and original-rank bonus in
+local lexical mode. This is a deterministic heuristic, not a learned
+cross-encoder. Scores are exposed separately from the original retrieval
+score. Exact legal article priority is preserved in both reranking modes.
+
+For learned reranking, run an operator-managed [Hugging Face Text Embeddings
+Inference (TEI)](https://huggingface.co/docs/text-embeddings-inference/quick_tour#re-rankers)
+service with a supported reranking model (choose a multilingual model and
+test on Portuguese queries). Configure:
+
+```dotenv
+STARTER_RERANK_MODE=tei
+STARTER_RERANK_URL=http://127.0.0.1:8080
+```
+
+The adapter sends the query and at most 20 retrieved candidate texts to the
+service's /rerank endpoint; validates complete finite scores and candidate
+indices; and does not silently substitute heuristic results if TEI fails.
+The service/model itself is not bundled in Docker Compose. Long records may
+exceed a configured reranker model's context limit; validate your model and
+choose suitable inputs. In Docker use host.docker.internal or a trusted
+service address if the reranker is outside the application container.
+
+### Privacy, observability and evaluation
+
+Semantic segmentation and dense index rebuilding may send the full approved
+corpus to the configured Ollama endpoint even when a profile is selected.
+Reranking sends retrieved query/candidates to TEI. Use only trusted endpoints
+and authorized sources. The Groq classifier receives the question when enabled
+and the existing generation crew receives retrieved context as before.
+Route method, selected profile, strategy, child counts, timings and optional
+router token usage are logged as metadata in Langfuse when telemetry is enabled.
+No source text or question is intentionally included in those custom traces.
+
+Unit/integration tests cover routing, fallback, actual CrewAI classifier
+construction, parent/child Qdrant+DuckDB migration, provenance, semantic
+boundaries with mocked vectors, and validated mocked reranker responses.
+The existing lexical synthetic benchmark remains credential-free even
+if advanced modes appear in .env. These checks do not measure real domain
+classification or retrieval quality, or validate live Groq/Ollama/TEI.
+
 ## Opt-in session memory
 
 Without a session token, generation remains stateless. Authenticated API clients can create a session:
@@ -445,6 +585,8 @@ crewai_starter/
   service.py
   knowledge.py
   chunking.py
+  routing.py
+  advanced_retrieval.py
   inspect_knowledge.py
   retrieval.py
   memory.py
@@ -466,6 +608,7 @@ tests/
   test_knowledge_memory.py
   test_v2.py
   test_v21.py
+  test_v22.py
 ```
 
 ## Tests
@@ -493,8 +636,9 @@ Tests cover real CrewAI construction and native Flow routing without provider ca
 - v1.4: local lexical-vector RAG, grounded chunk citations, opt-in session memory.
 - v2.0: optional persistent index and sessions, semantic retrieval via Ollama, metadata-only Langfuse tracing, Docker Compose and CI.
 - v2.1: domain-aware document/record chunking, PDF/DOCX, read-only structured snapshots, BM25/hybrid search, extractive summaries and provenance.
-- Future: learned reranking, OCR/layout extraction, live database connectors, distributed jobs and authorization, larger benchmark datasets and production load testing.
+- v2.2: optional rules/native CrewAI routing, semantic sub-chunking, parent-child retrieval, local or TEI reranking.
+- Future: live database connectors, OCR/layout extraction, graph retrieval, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.1 adiciona estratégias de chunking e recuperação por domínio, BM25 e busca híbrida, resumos extrativos, PDF/DOCX e registros estruturados, sobre a persistência e observabilidade da v2.0. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.2 adiciona roteamento inteligente, chunking semântico optativo, recuperação parent-child e reranking local ou neural via TEI, sobre as estratégias por domínio da v2.1. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
