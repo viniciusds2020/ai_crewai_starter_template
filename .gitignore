@@ -24,3 +24,7 @@ my-blog.json
 # Enterprise configuration, exported documents and credentials.
 /enterprise/
 /enterprise-snapshots/
+
+# Private original media, configuration and extracted snapshots.
+/multimodal/
+/multimodal-snapshots/

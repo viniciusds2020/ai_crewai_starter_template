@@ -21,6 +21,9 @@ from .enterprise.snapshot import status as enterprise_status
 from .graph.service import GraphRequest, GraphResult, query_graph
 from .settings import ConfigurationError
 
+from .multimodal.contracts import MultimodalStatus
+from .multimodal.snapshot import status as multimodal_status
+
 security = APIKeyHeader(name="X-API-Key", auto_error=False)
 _STATUS = {
     "configuration": 503, "busy": 429,
@@ -119,6 +122,11 @@ def create_app(api_key: str | None = None) -> FastAPI:
             return query_graph(request)
         except ConfigurationError:
             raise HTTPException(503, detail="Knowledge graph unavailable; check corpus and limits.") from None
+
+    @app.get("/v1/multimodal/status", response_model=MultimodalStatus, tags=["multimodal"],
+             dependencies=[Depends(require_key)])
+    def get_multimodal_status():
+        return multimodal_status()
 
     return app
 

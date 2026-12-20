@@ -42,7 +42,7 @@ class GraphResult(BaseModel):
 def citation(chunk):
     return KnowledgeCitation(document=chunk.document, chunk_id=chunk.chunk_id,
                              profile=chunk.profile, section=chunk.section,
-                             locator=chunk.locator, source=chunk.source)
+                             locator=chunk.locator, source=chunk.source, media=chunk.media)
 
 def query_graph(request: GraphRequest) -> GraphResult:
     load_dotenv(Path.cwd() / ".env", override=False)

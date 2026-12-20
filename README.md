@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v2.5
+# CrewAI Starter Template — v2.6
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -20,6 +20,9 @@ flowchart TD
     CORP[Approved enterprise sources] --> ES[Operator-only read-only sync]
     ES --> ESn[Atomic enterprise snapshot]
     ESn --> K
+    MEDIA[Approved PDF, image and table files] --> MS[Operator-only OCR and visual ingestion]
+    MS --> MDS[Multimodal text snapshot]
+    MDS --> K
     K --> J[Profile-aware semantic or fixed chunks]
     J --> KG[Opt-in typed knowledge graph]
     KG --> GE[Bounded multi-hop evidence]
@@ -1060,6 +1063,170 @@ Graph metadata-only tracing uses the existing Langfuse instrumentation.
 - The synthetic benchmark measures only multi-hop document retrieval on a
   tiny curated corpus; it is not an LLM accuracy or production benchmark.
 
+## v2.6 — multimodal knowledge engineering
+
+An opt-in operator-only ingestion pipeline converts approved local media to
+textual evidence with source geometry and provenance. CrewAI, Qdrant,
+DuckDB, advanced RAG and GraphRAG remain the retrieval/generation platform.
+The query process consumes the extracted text snapshot, not original file
+binaries. This is **text-mediated multimodal RAG**, not an image embedding
+index or live media-upload endpoint.
+
+| Source | Extraction | Provenance |
+|---|---|---|
+| Native PDF | pypdf text layer | Page number |
+| Scanned PDF | Poppler rasterization + Tesseract OCR | Page, block, pixel bounding box, confidence |
+| PNG/JPEG/single-frame TIFF | Pillow normalization + Tesseract | Block, original normalized image dimensions and pixel box |
+| Ruled native PDF tables (opt-in) | pdfplumber vector layout | Page, table index, row, table bounding box in PDF points |
+| CSV/XLSX | CSV/openpyxl | Sheet, physical row, positional values |
+| DOCX | Top-level Word tables only | Table index and row |
+| Diagram/image/page (optional vision) | local Ollama model description | Image/page and model ID; generated, unverified |
+| Curated description | operator-provided caption | Original file identity; operator assertion |
+
+### Install optional ingestion dependencies
+
+The base API/worker/container needs only the normal requirements and a
+readable snapshot. The offline table example works without the optional
+image/PDF packages. For OCR and optional PDF table extraction, install:
+
+```bash
+python -m pip install -r requirements.txt -r requirements-multimodal.txt
+# Debian/Ubuntu:
+sudo apt-get install tesseract-ocr tesseract-ocr-eng tesseract-ocr-por poppler-utils
+tesseract --list-langs
+```
+
+On Windows, install Tesseract and Poppler using approved packages and put
+their executable directories on your local PATH. Install the Portuguese
+language trained data to use `language: por+eng`. Test the binaries locally.
+The automated full test job installs the optional libraries, Tesseract ENG,
+Poppler and fonts; Portuguese-specific OCR quality is not benchmarked.
+
+### Offline quickstart (no provider credentials)
+
+From the repository root (PowerShell: use `$env:NAME = "value"`):
+
+```bash
+export STARTER_MULTIMODAL_CONFIG=examples/multimodal/config.yaml
+export STARTER_MULTIMODAL_SNAPSHOT=state/multimodal_snapshot.json
+python -m crewai_starter.multimodal sync
+python -m crewai_starter.multimodal status
+python -m crewai_starter.inspect_knowledge --topic "Queue consumer" --profile table
+```
+
+For real media, copy `examples/multimodal/ocr-config.example.yaml` into
+`multimodal/config.yaml`, replace all filenames/captions with approved
+resources and choose the appropriate profiles. Paths are relative to that
+config, symlinks/traversal are rejected; no automatic directory scans.
+For example:
+
+```yaml
+documents:
+  - alias: manual-digitalizado
+    file: manual.pdf
+    profile: technical
+    ocr_mode: auto
+    language: por+eng
+    pdf_tables: true
+  - alias: service-diagram
+    file: architecture.png
+    profile: diagram
+    ocr_mode: auto
+    language: eng
+    vision: false
+    caption: "Reviewed caption describing the diagram."
+```
+
+PDF `ocr_mode: auto` uses the native text on pages with at least 30
+alphanumeric characters and OCR otherwise; `always` uses OCR in place of
+native text; `never` disables OCR. For images auto/always runs OCR unless
+disabled. Pages without evidence cause refresh failure rather than silent
+omission. For documents with native text plus important embedded images,
+use always or enable visual descriptions; auto does not detect every image
+or column layout. Optional PDF tables use native ruled layout; image-only
+tables are OCR text, not reliably reconstructed cell grids. XLSX formulas
+are stored as literal strings, never calculated; the first nonempty row is
+context, not a verified schema. Use v2.3 structured snapshots for SQL
+aggregates; retrieved rows are not reliable business totals.
+
+### Optional local visual understanding
+
+To describe images and diagrams beyond their labels, start an approved local
+Ollama installation with a compatible vision model, set
+`STARTER_MULTIMODAL_VISION_MODEL` to its installed ID and
+`STARTER_MULTIMODAL_VISION_URL=http://127.0.0.1:11434`, then set
+`vision: true` explicitly for selected resources. The integration calls the
+Ollama generate endpoint with a reduced JPEG and a fixed prompt. Only
+loopback/localhost/host.docker.internal endpoints are permitted, no redirects;
+the operator is responsible for ensuring the model actually runs locally
+and does not relay to cloud services. Generated descriptions are labeled
+unverified and kept separate from extracted text or reviewed captions.
+They cannot create Knowledge Graph assertions. Do not treat inferred visual
+connections, OCR confidence or model descriptions as verified facts.
+
+### Retrieval and citation integration
+
+New profiles: `multimodal`, `image`, `table`, `diagram`. Domain profiles
+such as legal, technical, enterprise and petition are also available.
+Use explicit profiles or existing automatic routing. Table rows remain
+atomic under parent-child/semantic chunking. Other media blocks can be
+split with section-aware boundaries; citations retain their original
+block geometry, not a per-word highlight. The `media` citation records
+file alias, relative path, source SHA-256, extraction type/method, page,
+sheet/table/row and bounding boxes/confidence when available. OCR boxes are
+top-left pixel coordinates on the normalized image; PDF table boxes are
+top-left PDF points for the entire detected table. Actual retrieved metadata
+replaces model-provided citations. Existing Qdrant/DuckDB metadata rebuilds
+with the new media column. GraphRAG can retrieve annotated evidence and
+ticket identifiers from approved media text; generated vision captions are
+excluded from graph extraction.
+
+```bash
+python main.py --topic "What is the queue incident status?" --use-knowledge --knowledge-profile table --require-sources --output media-answer.json
+```
+
+Generation still requires an approved Groq key. No OCR or vision execution
+is triggered by REST/MCP generation or by graph queries.
+
+### REST, MCP and deployment
+
+- Authenticated `GET /v1/multimodal/status` and MCP stdio
+  `get_multimodal_status`: disabled/ready/expired/unavailable, timestamp,
+  document/unit counts and modality counts. No file paths or data contents
+  in status. Only the operator CLI can ingest/synchronize.
+- Full refresh is atomic: approved input files are copied into a temporary
+  private work directory and removed after extraction; failures preserve the
+  prior snapshot. Enabled missing/invalid/expired snapshots fail closed.
+  Set `STARTER_MULTIMODAL_MAX_AGE_SECONDS` (default 86,400; range
+  60–2,592,000). Blank snapshot setting disables this feature.
+- For Docker Compose, create the snapshot on the host under
+  `multimodal-snapshots/` and mount it read-only. Set the API environment
+  path to `/app/multimodal-snapshots/multimodal_snapshot.json`; make it
+  readable only to the approved service user (UID 10001). The base image
+  deliberately omits OCR/vision ingestion dependencies. Do not pass source
+  media or model credentials into the query worker.
+- Limits: 32 combined corpus files, up to 10 MiB source binary per file,
+  40 PDF pages, 16 million normalized image pixels, 500 rows and 64 columns
+  per table/sheet, 1,024 total extraction units, 512 KiB extracted text per
+  document, 8 MiB snapshot and existing global 2,048 chunk limit. OCR and
+  render commands have fixed argv, per-command timeouts and no shell.
+  Inputs are operator-approved; parser limits are not a full sandbox.
+
+### Limitations and data governance
+
+No audio/video ingestion, image vector embeddings, handwriting benchmark,
+advanced layout reconstruction, OCR table reconstruction, DOCX embedded
+image extraction, encrypted PDFs or automatic media classification. PDF
+text reading order and table detection can be imperfect; verify source
+images for material decisions. Native/OCR extraction is tested locally on
+synthetic fixtures; the vision HTTP contract is exercised with mock
+responses, not a live model. Raw files and output snapshots can be
+sensitive. Excerpts still go to the configured generation and optional
+embedding/reranking providers. Original source ACLs are not propagated;
+the v2.4 single-trust-domain requirement remains. Use isolation for
+untrusted parsers, reviewed source allowlists, approved models, appropriate
+retention and access controls; clear stale indexes/exports after revocation.
+
 ## Security and privacy
 
 - Never commit credentials, customer data or confidential reports.
@@ -1081,8 +1248,9 @@ Graph metadata-only tracing uses the existing Langfuse instrumentation.
 - v2.3: curated structured snapshots, tool-free Text-to-SQL, validated SELECT execution, CSV/Excel/Parquet/DuckDB/SQLite, optional PostgreSQL/SQL Server connectors and dbt metadata.
 - v2.4: approved enterprise connectors, normalized code/API knowledge, atomic freshness-checked snapshots, source provenance, REST/MCP status.
 - v2.5: typed entities and explicit evidence-backed relationships, bounded GraphRAG traversal, graph inspection REST/MCP/CLI, synthetic multi-hop benchmark.
+- v2.6: native/scanned PDF, OCR images, native tables, opt-in local vision descriptions, media provenance, atomic snapshots and REST/MCP status.
 - Future: graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.5 adiciona grafo de conhecimento tipado, recuperação multi-hop com evidências, consultas REST/MCP/CLI e benchmark GraphRAG, mantendo a ingestão corporativa da v2.4, Text-to-SQL da v2.3 e RAG avançado da v2.2. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.6 adiciona ingestão multimodal, OCR, tabelas e descrições visuais opcionais com proveniência, mantendo GraphRAG da v2.5, ingestão corporativa da v2.4, Text-to-SQL da v2.3 e RAG avançado da v2.2. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.

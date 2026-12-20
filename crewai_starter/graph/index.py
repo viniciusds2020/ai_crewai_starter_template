@@ -86,6 +86,8 @@ class GraphIndex:
         return node_id
 
     def _extract(self, chunk):
+        if chunk.media and chunk.media.kind == "vision_caption":
+            return  # generated descriptions are not graph assertions
         text = chunk.excerpt
         for kind, name in TAG.findall(text):
             self._node(kind, name, chunk)

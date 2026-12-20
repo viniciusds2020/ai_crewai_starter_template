@@ -1,0 +1,3 @@
+# Optional for operator-only image/OCR/vision ingestion. API/RAG reads text snapshots.
+Pillow==13.0.0
+pdfplumber==0.11.9

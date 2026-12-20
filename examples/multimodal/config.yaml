@@ -1,0 +1,5 @@
+# Synthetic offline example (table ingestion, no OCR executable required).
+documents:
+  - alias: incident-table
+    file: incidents.csv
+    profile: table

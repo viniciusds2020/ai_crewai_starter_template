@@ -26,6 +26,10 @@ class RouteDecision(RouteChoice):
 
 # Use whole words or phrases. Ties abstain instead of silently choosing a domain.
 HINTS = {
+    "multimodal": ("ocr", "documento digitalizado", "scanned document", "multimodal"),
+    "image": ("imagem", "image", "fotografia", "photo"),
+    "table": ("planilha", "spreadsheet", "xlsx", "tabela extraida"),
+    "diagram": ("diagrama", "diagram", "fluxograma", "flowchart"),
     "enterprise": ("sharepoint", "confluence", "jira", "azure devops", "intranet", "base corporativa", "enterprise knowledge"),
     "code": ("codigo fonte", "source code", "github", "gitlab", "funcao python"),
     "api": ("openapi", "swagger", "endpoint", "api contract"),

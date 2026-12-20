@@ -84,7 +84,7 @@ def _cos(a, b):
 
 
 def _atomic(chunk):
-    return chunk.profile in SOCIAL | {"structured"}
+    return chunk.profile in SOCIAL | {"structured"} or (chunk.media is not None and chunk.media.kind == "table")
 
 
 @lru_cache(maxsize=1)
@@ -133,7 +133,7 @@ def build_units(chunks, options):
                 continue
             child = parent if start == 0 and end == len(parent.excerpt) else Chunk(
                 parent.document, parent.profile, parent.section,
-                f"{parent.locator} child chars {start}:{end}", excerpt, parent.source)
+                f"{parent.locator} child chars {start}:{end}", excerpt, parent.source, parent.media)
             units.append(RetrievalUnit(child, parent if options.parent_child else child))
             if len(units) > MAX_UNITS:
                 raise ConfigurationError("Retrieval units exceed their limit.")

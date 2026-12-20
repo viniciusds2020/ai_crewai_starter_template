@@ -10,7 +10,7 @@ from .memory import MemorySessionError, SessionToken, memory_store
 from .chunking import Strategy
 from .routing import ProfileSelector
 
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 ErrorCode = Literal["configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
     "configuration": "The service is not configured. Check server-side settings.",

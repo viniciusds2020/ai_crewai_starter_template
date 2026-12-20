@@ -15,7 +15,7 @@ def evaluate():
     directory = Path(__file__).resolve().parents[2] / "examples" / "graph"
     totals = {"search":[], "graph":[]}
     with patch.dict(os.environ, {
-        "STARTER_ENTERPRISE_SNAPSHOT":"", "STARTER_RETRIEVAL_MODE":"bm25",
+        "STARTER_ENTERPRISE_SNAPSHOT":"", "STARTER_MULTIMODAL_SNAPSHOT":"", "STARTER_RETRIEVAL_MODE":"bm25",
         "STARTER_STATE_DIR":"", "STARTER_ROUTER_MODE":"rules",
         "STARTER_CHUNKING_MODE":"fixed", "STARTER_PARENT_CHILD":"false",
         "STARTER_RERANK_MODE":"none",
