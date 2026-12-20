@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v2.9
+# CrewAI Starter Template — v3.0
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -1694,6 +1694,189 @@ pinned, and the small synthetic tests are not a production load test.
 No automatic release promotion, model selection, or claim-level
 semantic verification is performed.
 
+## v3.0 — Enterprise Agentic AI Platform
+
+The final major release consolidates the starter into an extensible,
+single-host enterprise reference architecture. The existing synchronous
+CrewAI Flow, retrieval engines, data services, governance and evaluation
+remain available. The durable platform is strictly opt-in.
+
+```mermaid
+flowchart TD
+    U[Authenticated API / MCP / Admin console] --> Q[SQLite durable queue]
+    U --> A[RBAC and exact owner checks]
+    Q --> W[Dedicated single worker]
+    W --> R[Reauthorize principal and policy revision]
+    R --> C[Native CrewAI research and writing Flow]
+    C --> K[Authorized knowledge / GraphRAG / Agentic RAG]
+    C --> S[Separate tool-free CrewAI supervisor]
+    S --> H[Await human review]
+    H -->|Approve| P[Approved result via REST or MCP]
+    H -->|Reject| X[Discard draft]
+    W --> B[Run admission and observed token limits]
+    C --> M[Operator model gateway]
+    S --> M
+```
+
+### Quick start
+
+Use existing installation and configure an API key and Groq model. For
+a local trust domain, create a private state directory and configure
+the same environment for API and worker:
+
+```bash
+mkdir -p state
+# In .env:
+# STARTER_JOBS_DB=state/jobs.sqlite3
+# STARTER_JOBS_DAILY_LIMIT=25
+# STARTER_JOBS_TOKEN_LIMIT=0
+uvicorn crewai_starter.api:app --host 127.0.0.1 --port 8000
+```
+
+In a second terminal from the same repository and virtual environment:
+
+```bash
+python -m crewai_starter.platform.worker
+# or process at most one queued job and exit:
+python -m crewai_starter.platform.worker --once
+```
+
+Open [the local workflow console](http://127.0.0.1:8000/admin).
+The static shell contains no private data: enter the service or principal
+API key to submit, inspect, preview, approve, reject or cancel owned jobs.
+The key is kept only in page memory, and content is rendered as plain
+text, not injected HTML. Clear the key after use. Do not expose the
+development listener to the internet; use TLS and a trusted reverse proxy.
+
+Docker Compose: set `STARTER_JOBS_DB=/app/state/jobs.sqlite3` in .env,
+then run `docker compose --profile jobs up --build`. The API and
+worker mount the same trusted state volume and knowledge snapshots. The
+worker exposes no port. This profile is optional; the original API
+continues to work without a queue.
+
+### Workflow templates
+
+| Template | Authorized retrieval strategy |
+|---|---|
+| knowledge_briefing | Agentic RAG across authorized profiles |
+| legal_research | Legal profile, focused search |
+| technical_runbook | Technical profile, focused search |
+| enterprise_analysis | Enterprise profile, GraphRAG |
+| document_summary | Long-document profile, extractive summary context |
+
+All templates reuse the existing typed native CrewAI Flow, require local
+knowledge citations, allow at most two Flow attempts, and disable web
+tools and session memory. Template arguments cannot select a path, tool,
+tenant, model or credential. A second native CrewAI supervisor crew,
+without tools, reviews the draft against the topic and recommends
+approval or revision; it does not see independent evidence and is not a
+factual verifier. A review recommendation is advisory. The human must
+check citations and content before deciding.
+
+### REST and MCP
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | /v1/jobs | Submit template and topic; returns 202 |
+| GET | /v1/jobs | List latest 100 owned jobs |
+| POST | /v1/jobs/status | Status by job ID |
+| POST | /v1/jobs/preview | Draft and recommendation for review |
+| POST | /v1/jobs/decision | Approve or reject a draft |
+| POST | /v1/jobs/cancel | Cancel a queued job |
+| POST | /v1/jobs/result | Read approved result only |
+
+All data routes require the existing X-API-Key authorization. Submit
+example: `{"template":"technical_runbook","topic":"Diagnose Z731"}`.
+Other operations accept `{"job_id":"<returned ID>"}`; decision also
+accepts `"decision":"approve"` or `"reject"`. MCP exposes
+`submit_job`, `get_job_status`, `list_jobs`, and `get_job_result`.
+No MCP approval tool is provided; review and approval are explicit REST/UI
+operations. The API cannot establish whether a human or an automated
+client invoked the decision; enforce human procedures outside the API.
+
+### Durable execution and review
+
+Status transitions: queued → running → review → approved/rejected;
+queued → cancelled; running → failed. SQLite transactions claim each
+job and append status events atomically. One dedicated worker holds a
+file lock while processing; the queue is FIFO, bounded at 1,000 stored
+jobs. Restarting the worker marks interrupted running jobs failed,
+rather than automatically repeating uncertain paid calls. A worker
+cannot cancel a running provider request. The worker can poll, and
+clients can poll job status, without holding an HTTP generation request.
+A draft can be previewed by its owner during review, but does not appear
+in the approved-result endpoint until a decision is recorded.
+Rejection discards the logical draft value; it is not a forensic
+secure-delete guarantee. The product is not an exactly-once distributed
+queue; use a managed broker/orchestrator for multi-host deployment.
+
+### Model gateway and cost controls
+
+The common CrewAI LLM constructor now routes all existing crews,
+planners, evaluation judge and supervisor through the operator's
+`STARTER_LLM_PROVIDER=groq` (default/backward-compatible), or
+`openai` in local mode only. For OpenAI configure `OPENAI_API_KEY`
+and an explicit `OPENAI_MODEL` supported by the deployed CrewAI version.
+The gateway does not automatically fail over to another provider, and
+enforced mode remains restricted to Groq. A job records its model route;
+a worker with a changed route refuses execution. No provider keys are
+stored in the queue.
+
+See [CrewAI LLM configuration](https://docs.crewai.com/en/concepts/llms).
+OpenAI integration is a configuration path tested with mocks, not a live
+provider compatibility guarantee.
+
+`STARTER_JOBS_DAILY_LIMIT` sets global maximum job starts per UTC day
+(default 25). This includes failed/interrupted jobs; the queue pauses
+when the limit is reached. `STARTER_JOBS_TOKEN_LIMIT` optionally stops
+a job before supervisor review if observed aggregate usage already exceeds
+the threshold, and quarantines a draft if final observed total is above
+it or usage is missing. Zero disables this threshold. Token usage is
+collected independently of telemetry; incomplete observations are null.
+Optional existing price variables estimate cost using reported prompt
+and completion counts. Failed provider calls, hidden usage, tools and
+embeddings may be unreported. These controls are not a hard token or
+monetary preauthorization limit, provider billing cap or wall-clock
+deadline. Direct synchronous article requests are outside these job
+admission controls.
+
+### Governed job security
+
+Queue access uses the existing generate capability. Every submitted
+record binds to tenant, principal and exact policy hash from authenticated
+context (never caller fields). The worker looks up the operator-owned
+principal configuration and reauthenticates with the currently configured
+secret immediately before executing. Policy revision changes block old
+job execution, preview and release even when unrelated to the job.
+Rechecks occur before supervisor review and final completion; existing
+in-flight provider calls cannot be withdrawn. The database permanently
+binds to local or enforced trust mode; switching mode on the same
+database fails closed. Local mode is a shared trust domain, not individual
+identity isolation. Governance audit still covers authenticated access;
+job transition events store status/timestamp, not a tamper-proof record
+or distinct human reviewer identity. The owner can review their own job.
+This intentionally does not grant operators access across tenants.
+
+The database contains raw topics, drafts and citation metadata in
+plaintext. Protect its parent directory, backups and volume; it is not
+a tenant-encrypted storage service. Use an operator-controlled stable
+path on a local filesystem, never a tenant-supplied path. Do not share
+the queue file or worker secrets with tenants. The queue is intentionally
+bounded and has no automated retention deletion; archive/rotate offline
+when both API and worker are stopped, respecting retention requirements.
+Keep in mind that changing database files resets the daily admission
+counter. Do not use rotation to circumvent budget limits.
+
+### Release validation
+
+The platform adds offline tests for queue state, transactional claiming,
+worker recovery, approval gates, token/daily budgets, owner isolation,
+policy changes, REST/MCP and gateway configuration. Existing v2.9
+quality gates remain in CI. No actual paid model calls are run in tests.
+This is a modular single-host reference platform, not a production SLA,
+distributed orchestration, SSO, immutable audit, independent dual-control
+approval, or regulatory compliance certification.
+
 ## Security and privacy
 
 - Never commit credentials, customer data or confidential reports.
@@ -1719,8 +1902,9 @@ semantic verification is performed.
 - v2.7: opt-in tenant/principal RBAC, exact document/table ACLs, model eligibility and screening, local-only governed retrieval, mandatory authorization audit.
 - v2.8: bounded agentic retrieval, optional tool-free CrewAI planner, backend fallback, per-facet evidence coverage, citation gate and gap inspection via REST/MCP/CLI.
 - v2.9: versioned domain goldens, graded retrieval metrics, recorded-answer and citation checks, optional native CrewAI judge and framework adapters, local-only quality gates and CI artifact.
-- Future: enterprise agentic AI platform, OIDC, row/column policies, identity/ACL replication, graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
+- v3.0: opt-in durable workflow queue, five templates, separate CrewAI supervisor, explicit review and release, common model gateway, job admission/usage controls, authenticated REST/MCP and administrative console.
+- Future: distributed workers, independent approvals, OIDC, row/column policies, identity/ACL replication, graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.9 adiciona avaliações reproduzíveis por domínio, métricas de recuperação, replay de respostas e citações, quality gates no CI/CD e avaliadores semânticos opcionais. Preserva Agentic RAG, busca e GraphRAG da v2.8. Preserva identidade, RBAC, ACLs, auditoria e isolamento lógico introduzidos na v2.7. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v3.0 consolida a plataforma com fila persistente, worker dedicado, templates de workflow, supervisão CrewAI, aprovação explícita, gateway de modelos e console de administração. Preserva as avaliações e quality gates da v2.9. Preserva Agentic RAG, busca e GraphRAG da v2.8. Preserva identidade, RBAC, ACLs, auditoria e isolamento lógico introduzidos na v2.7. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.

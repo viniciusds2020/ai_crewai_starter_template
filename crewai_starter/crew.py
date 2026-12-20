@@ -6,7 +6,7 @@ from .configuration import DEFAULT_CONFIG_DIR, load_definition
 from .schemas import Article, ResearchReport
 from .retrieval import RetrievalContext
 from .knowledge import verified_citations
-from .settings import ConfigurationError, Settings
+from .settings import ConfigurationError, Settings, build_llm
 from .tools import build_tools
 from .observability import observe, record_usage
 
@@ -29,12 +29,9 @@ def build_crew(
 
     os.environ.setdefault("OTEL_SDK_DISABLED", "true")
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    from crewai import Agent, Crew, LLM, Process, Task
+    from crewai import Agent, Crew, Process, Task
 
-    llm = LLM(
-        model=f"groq/{settings.model}", api_key=settings.api_key,
-        temperature=0.3, timeout=60,
-    )
+    llm = build_llm(settings, temperature=0.3, timeout=60)
     registry = build_tools()
     agents = {
         name: Agent(

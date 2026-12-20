@@ -6,7 +6,7 @@ from secrets import compare_digest
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, HTMLResponse
 from fastapi.security import APIKeyHeader
 
 from .schemas import Article
@@ -27,6 +27,8 @@ from .multimodal.snapshot import status as multimodal_status
 from .governance.policy import enabled, authorize, GovernanceError, identity
 from .governance.audit import summary as audit_summary
 from .governance.knowledge_service import KnowledgeRequest, KnowledgeResult, query_knowledge
+from .platform import store as jobs
+from .platform.contracts import JobRequest, JobRef, Decision, JobStatus, JobList, Draft
 
 _ACTIONS = {
     "/v1/articles":"generate",
@@ -34,6 +36,7 @@ _ACTIONS = {
     "/v1/data/catalog":"catalog", "/v1/data/query":"data_query",
     "/v1/graph/query":"graph", "/v1/knowledge/query":"knowledge",
     "/v1/enterprise/status":"status_global", "/v1/multimodal/status":"status_global",
+    **{"/v1/jobs"+suffix:"generate" for suffix in ("","/status","/preview","/decision","/cancel","/result")},
     "/v1/governance/identity":"identity", "/v1/governance/audit":"audit",
 }
 
@@ -168,6 +171,48 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/v1/governance/audit",tags=["governance"],dependencies=[Depends(require_key)])
     def get_audit():
         return audit_summary()
+
+    @app.exception_handler(jobs.JobError)
+    async def job_error(_: Request, exc: jobs.JobError):
+        return JSONResponse(status_code=exc.status, content={"detail":str(exc)})
+
+    @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
+    def admin():
+        # Public static shell only. All job data requires the authenticated API.
+        return HTMLResponse((Path(__file__).parent/"platform"/"admin.html").read_text(encoding="utf-8"),
+                            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
+                                     "Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
+
+    @app.post("/v1/jobs",response_model=JobStatus,status_code=202,dependencies=[Depends(require_key)],tags=["jobs"])
+    def submit_job(request:JobRequest):
+        try:
+            return jobs.submit(request)
+        except ConfigurationError:
+            raise HTTPException(503,detail="Model gateway not configured.") from None
+
+    @app.get("/v1/jobs",response_model=JobList,dependencies=[Depends(require_key)],tags=["jobs"])
+    def list_jobs():
+        return jobs.list_jobs()
+
+    @app.post("/v1/jobs/status",response_model=JobStatus,dependencies=[Depends(require_key)],tags=["jobs"])
+    def job_status(request:JobRef):
+        return jobs.status(request.job_id)
+
+    @app.post("/v1/jobs/preview",response_model=Draft,dependencies=[Depends(require_key)],tags=["jobs"])
+    def job_preview(request:JobRef):
+        return jobs.draft(request.job_id)
+
+    @app.post("/v1/jobs/decision",response_model=JobStatus,dependencies=[Depends(require_key)],tags=["jobs"])
+    def job_decision(request:Decision):
+        return jobs.decide(request)
+
+    @app.post("/v1/jobs/cancel",response_model=JobStatus,dependencies=[Depends(require_key)],tags=["jobs"])
+    def cancel_job(request:JobRef):
+        return jobs.cancel(request.job_id)
+
+    @app.post("/v1/jobs/result",response_model=Draft,dependencies=[Depends(require_key)],tags=["jobs"])
+    def job_result(request:JobRef):
+        return jobs.draft(request.job_id,approved=True)
 
     return app
 

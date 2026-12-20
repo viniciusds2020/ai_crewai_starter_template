@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrewAI Workflow Console</title>
+<style>
+:root{color-scheme:light;--ink:#162b37;--muted:#596c76;--line:#d5e0e3;--teal:#087e80}
+*{box-sizing:border-box}body{margin:0;background:#f4f8f8;color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header{background:#152e39;color:white;padding:18px max(24px,calc((100vw - 1100px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px}
+header h1{font-size:19px;margin:0}header span{color:#afe5df;font-size:13px}
+main{max-width:1100px;margin:28px auto;padding:0 18px}.panel{background:white;border:1px solid var(--line);border-radius:12px;padding:22px;margin-bottom:18px}
+h2{font-size:18px;margin:0 0 12px}label{display:block;font-weight:600;margin:8px 0 4px}
+input,textarea,select,button{font:inherit}input,textarea,select{border:1px solid #a8b9bf;border-radius:6px;padding:9px;width:100%;background:white;color:var(--ink)}
+button{border:0;background:var(--teal);color:white;padding:9px 16px;border-radius:6px;cursor:pointer;font-weight:600}button.secondary{background:#e7f0f0;color:#21424e}button.danger{background:#a23c42}button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;align-items:center}.row input{flex:1}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.muted{color:var(--muted);font-size:13px}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;border-bottom:1px solid var(--line);padding:9px 6px;word-break:break-word}th{color:var(--muted);font-size:12px;text-transform:uppercase}td button{font-size:13px;padding:6px 10px}.table-wrap{overflow-x:auto}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto;padding:15px;background:#f1f6f6;border-radius:8px}#message{min-height:24px;color:#245b60}#message.error{color:#a23c42}
+@media(max-width:760px){.grid{grid-template-columns:1fr}header{padding:15px}main{margin:16px auto}.panel{padding:15px}}
+</style></head><body>
+<header><h1>CrewAI Workflow Console</h1><span>Data-Flow LTDA · v3.0</span></header>
+<main>
+<section class="panel"><h2>Connect to the queue</h2><label for="key">API key</label><div class="row"><input id="key" type="password" autocomplete="off" placeholder="Service or principal key"><button id="connect">Connect</button><button id="disconnect" class="secondary">Clear</button></div><p class="muted">Key stays in this page only. Use HTTPS outside localhost.</p><div id="message" role="status" aria-live="polite"></div></section>
+<div class="grid">
+<section class="panel"><h2>New workflow</h2><label for="template">Template</label><select id="template"><option value="knowledge_briefing">Knowledge briefing · Agentic RAG</option><option value="legal_research">Legal research</option><option value="technical_runbook">Technical runbook</option><option value="enterprise_analysis">Enterprise analysis · GraphRAG</option><option value="document_summary">Document summary</option></select><label for="topic">Question or task</label><textarea id="topic" rows="4" maxlength="500" placeholder="Describe the question to answer using approved knowledge"></textarea><div class="actions"><button id="submit">Queue workflow</button></div></section>
+<section class="panel"><h2>Review & release</h2><p class="muted" id="selected">Select a job from the queue.</p><pre id="draft" hidden></pre><div class="actions"><button id="preview" class="secondary" disabled>Preview draft</button><button id="approve" disabled>Approve</button><button id="reject" class="danger" disabled>Reject</button><button id="cancel" class="secondary" disabled>Cancel queued job</button><button id="result" class="secondary" disabled>Approved result</button></div></section>
+</div>
+<section class="panel"><div class="row" style="justify-content:space-between"><h2>Job queue</h2><button id="refresh" class="secondary">Refresh</button></div><div class="table-wrap"><table><thead><tr><th>Job</th><th>Template</th><th>Status</th><th>Tokens</th><th>Updated (UTC)</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+</main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+let selected=null, previewed=false, busy=false, epoch=0, key="";
+const msg=(text,error=false)=>{el("message").textContent=text;el("message").className=error?"error":""};
+function controls(){for(const [id,allowed] of Object.entries({preview:selected&&["review","approved"].includes(selected.status),approve:selected?.status==="review"&&previewed,reject:selected?.status==="review",cancel:selected?.status==="queued",result:selected?.status==="approved"}))el(id).disabled=busy||!allowed;el("submit").disabled=busy||!key;el("refresh").disabled=busy||!key;el("connect").disabled=busy}
+async function request(path,data){const response=await fetch("/v1/jobs"+path,{method:data===undefined?"GET":"POST",headers:{"X-API-Key":key,"Content-Type":"application/json"},body:data===undefined?undefined:JSON.stringify(data),cache:"no-store"});if(!response.ok){let detail;try{detail=(await response.json()).detail}catch{}throw Error(typeof detail==="string"?detail:"Request failed ("+response.status+")")}return response.json()}
+function select(job){selected=job;previewed=false;el("selected").textContent=job.job_id+" · "+job.status;el("draft").hidden=true;el("draft").textContent="";controls()}
+async function load(){const data=await request("");const body=el("rows");body.replaceChildren();for(const job of data.jobs){const row=body.insertRow();const cell=row.insertCell();const btn=document.createElement("button");btn.className="secondary";btn.textContent=job.job_id.slice(0,10);btn.onclick=()=>{if(!busy)select(job)};cell.append(btn);for(const value of [job.template,job.status,job.usage?.total_tokens??"—",job.updated_at])row.insertCell().textContent=value}if(selected){const match=data.jobs.find(job=>job.job_id===selected.job_id);if(!match||match.status!==selected.status){selected=null;previewed=false;el("selected").textContent="Select a job from the queue.";el("draft").hidden=true;el("draft").textContent=""}}controls()}
+async function action(fn){if(busy)return;busy=true;const start=epoch;controls();try{await fn();if(start===epoch)msg("Queue updated.")}catch(e){if(start===epoch)msg(e.message,true)}finally{busy=false;controls()}}
+el("connect").onclick=()=>action(async()=>{key=el("key").value;el("key").value="";selected=null;previewed=false;el("draft").hidden=true;el("draft").textContent="";el("rows").replaceChildren();await load()});
+el("disconnect").onclick=()=>{if(busy)return;epoch++;key="";el("key").value="";selected=null;previewed=false;el("rows").replaceChildren();el("draft").textContent="";el("draft").hidden=true;el("selected").textContent="Select a job from the queue.";msg("Disconnected.");controls()};
+el("refresh").onclick=()=>action(load);
+el("submit").onclick=()=>action(async()=>{const topic=el("topic").value.trim();if(!topic)throw Error("Enter a question.");const j=await request("",{topic,template:el("template").value});el("topic").value="";select(j);await load()});
+async function show(path){const data=await request(path,{job_id:selected.job_id});el("draft").textContent=JSON.stringify(data,null,2);el("draft").hidden=false;previewed=true}
+el("preview").onclick=()=>action(()=>show("/preview"));el("result").onclick=()=>action(()=>show("/result"));
+el("approve").onclick=()=>{if(previewed&&confirm("Approve this exact reviewed draft for release?"))action(async()=>{select(await request("/decision",{job_id:selected.job_id,decision:"approve"}));await load()})};
+el("reject").onclick=()=>{if(confirm("Reject and discard this draft?"))action(async()=>{select(await request("/decision",{job_id:selected.job_id,decision:"reject"}));await load()})};
+el("cancel").onclick=()=>action(async()=>{select(await request("/cancel",{job_id:selected.job_id}));await load()});controls();
+</script></body></html>
