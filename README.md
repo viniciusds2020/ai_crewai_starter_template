@@ -1,6 +1,14 @@
-# CrewAI Starter Template — v3.0
+# CrewAI Starter Template — v3.1
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
+
+## v3.1 — CrewAI Flows & Automation Engine
+
+Run deterministic document intake, invoice reconciliation and lead triage
+with native CrewAI Flows, without an LLM. An optional explicit hybrid request
+queues a separate approved-template agent job when review is needed.
+
+See [Automation Engine: CLI, REST, MCP, governance and limitations](docs/automation.md).
 
 ## Architecture
 
@@ -1249,9 +1257,9 @@ tenant isolation or a production identity provider.
 | Role | Allowed operations |
 |---|---|
 | reader | Knowledge retrieval (search/overview/summary/graph), graph inspection |
-| writer | Reader capabilities and explicitly approved knowledge-only article generation |
-| analyst | Authorized table catalog and validated SELECT; Text-to-SQL only if model processing is allowed |
-| operator | Global snapshot metadata and operator-only enterprise/multimodal synchronization; no knowledge/table access by role alone |
+| writer | Reader capabilities, deterministic automation and explicitly approved knowledge-only article generation |
+| analyst | Deterministic automation, authorized table catalog and validated SELECT; Text-to-SQL only if model processing is allowed |
+| operator | Deterministic automation, global snapshot metadata and operator-only enterprise/multimodal synchronization; no knowledge/table access by role alone |
 | auditor | Authorization decision counts for own tenant; no knowledge/table access by role alone |
 
 Each authenticated principal belongs to one tenant and may have multiple
@@ -1902,6 +1910,7 @@ approval, or regulatory compliance certification.
 - v2.7: opt-in tenant/principal RBAC, exact document/table ACLs, model eligibility and screening, local-only governed retrieval, mandatory authorization audit.
 - v2.8: bounded agentic retrieval, optional tool-free CrewAI planner, backend fallback, per-facet evidence coverage, citation gate and gap inspection via REST/MCP/CLI.
 - v2.9: versioned domain goldens, graded retrieval metrics, recorded-answer and citation checks, optional native CrewAI judge and framework adapters, local-only quality gates and CI artifact.
+- v3.1: native deterministic business automations, strict batch contracts, CLI/REST/MCP and explicit exception handoff to the existing reviewed job queue.
 - v3.0: opt-in durable workflow queue, five templates, separate CrewAI supervisor, explicit review and release, common model gateway, job admission/usage controls, authenticated REST/MCP and administrative console.
 - Future: distributed workers, independent approvals, OIDC, row/column policies, identity/ACL replication, graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
 

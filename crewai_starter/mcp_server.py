@@ -28,6 +28,8 @@ from .governance.audit import summary as audit_summary
 from .governance.knowledge_service import KnowledgeRequest,KnowledgeResult,query_knowledge
 from .platform import store as jobs
 from .platform.contracts import JobRequest,JobRef,JobStatus,JobList,Draft
+from .automation.contracts import AutomationRequest, AutomationResult
+from .automation.service import run_automation, AutomationError
 
 server = Server(
     "crewai-starter", version=VERSION,
@@ -80,6 +82,9 @@ async def list_tools() -> list[types.Tool]:
         types.Tool(name="query_structured_data", description="Run a bounded analytical SELECT against approved snapshots, or plan SQL from a question using Groq.",
                    inputSchema=DataRequest.model_json_schema(),outputSchema=DataResult.model_json_schema(),
                    annotations=types.ToolAnnotations(readOnlyHint=True,openWorldHint=True)),
+        types.Tool(name="run_automation", description="Evaluate a bounded document intake, invoice reconciliation, or lead triage batch; no model or external writes.",
+                   inputSchema=AutomationRequest.model_json_schema(),outputSchema=AutomationResult.model_json_schema(),
+                   annotations=types.ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)),
         types.Tool(name="submit_job", description="Queue an approved-template knowledge workflow; requires human review before release.",
                    inputSchema=JobRequest.model_json_schema(),outputSchema=JobStatus.model_json_schema()),
         types.Tool(name="get_job_status", description="Inspect an owned job.",
@@ -98,7 +103,7 @@ def _error(message: str) -> types.CallToolResult:
 
 
 _ACTIONS={
-    "generate_article":"generate","create_memory_session":"memory","forget_memory_session":"memory",
+    "run_automation":"automation", "generate_article":"generate","create_memory_session":"memory","forget_memory_session":"memory",
     "get_enterprise_status":"status_global","get_multimodal_status":"status_global",
     "query_knowledge_graph":"graph","query_knowledge":"knowledge","get_data_catalog":"catalog",
     **{name:"generate" for name in ("submit_job","get_job_status","list_jobs","get_job_result")},
@@ -115,6 +120,15 @@ async def call_tool(name: str, arguments: dict):
         return _error(str(exc))
 
 async def _dispatch_tool(name: str, arguments: dict):
+    if name == "run_automation":
+        try:
+            request = AutomationRequest.model_validate(arguments)
+            result = await anyio.to_thread.run_sync(run_automation, request)
+            return result.model_dump(mode="json")
+        except ValidationError:
+            return _error("Invalid automation request.")
+        except AutomationError as exc:
+            return _error(str(exc))
     if name in {"submit_job","get_job_status","list_jobs","get_job_result"}:
         try:
             if name=="submit_job":

@@ -29,9 +29,12 @@ from .governance.audit import summary as audit_summary
 from .governance.knowledge_service import KnowledgeRequest, KnowledgeResult, query_knowledge
 from .platform import store as jobs
 from .platform.contracts import JobRequest, JobRef, Decision, JobStatus, JobList, Draft
+from .automation.contracts import AutomationRequest, AutomationResult, HybridRequest, HybridResult
+from .automation.service import run_automation, run_hybrid, AutomationError
 
 _ACTIONS = {
     "/v1/articles":"generate",
+    "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
     "/v1/memory/sessions":"memory", "/v1/memory/sessions/forget":"memory",
     "/v1/data/catalog":"catalog", "/v1/data/query":"data_query",
     "/v1/graph/query":"graph", "/v1/knowledge/query":"knowledge",
@@ -175,6 +178,26 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.exception_handler(jobs.JobError)
     async def job_error(_: Request, exc: jobs.JobError):
         return JSONResponse(status_code=exc.status, content={"detail":str(exc)})
+
+    @app.exception_handler(AutomationError)
+    async def automation_error(_: Request, exc: AutomationError):
+        return JSONResponse(status_code=429 if exc.code == "busy" else 502,
+                            content={"detail": str(exc)})
+
+    @app.post("/v1/automations/run", response_model=AutomationResult,
+              tags=["automations"], dependencies=[Depends(require_key)])
+    def automation_run(request: AutomationRequest):
+        return run_automation(request)
+
+    @app.post("/v1/automations/hybrid", response_model=HybridResult,
+              tags=["automations"], dependencies=[Depends(require_key)])
+    def automation_hybrid(request: HybridRequest):
+        try:
+            return run_hybrid(request)
+        except GovernanceError:
+            raise
+        except ConfigurationError:
+            raise HTTPException(503, detail="Model gateway not configured.") from None
 
     @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
     def admin():
