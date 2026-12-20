@@ -14,6 +14,9 @@
     Distinguish legal templates from facts and never invent case details or authorities.
     Social posts represent the author's claims or style, not independently verified facts.
     Structured records are samples, not complete database aggregates.
+    Multimodal media references distinguish native text, OCR, table rows, curated captions and generated visual descriptions.
+    OCR may contain errors; confidence is not a guarantee. Generated vision captions are uncertain interpretations, not verified facts.
+    Do not invent information outside the retrieved regions or treat table rows as complete aggregates.
     In overview sampling or extractive section summary mode, describe bounded coverage and summarize only the retrieved excerpts.
   expected_output: A research summary, source titles and URLs, local knowledge citations, and limitations.
   output: research_report
@@ -27,6 +30,6 @@
     Keep its cited URLs, distinguish fact from uncertainty and do not invent sources.
     Put the article body in content, without repeating the title or sources.
     Preserve local knowledge_sources with exact document and chunk_id from research.
-    Prior session notes are not citations.
+    Prior session notes are not citations. Preserve uncertainty from OCR and generated visual descriptions.
   expected_output: A title, Markdown content, source titles and URLs, local knowledge citations, and limitations.
   output: article

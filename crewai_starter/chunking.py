@@ -13,9 +13,11 @@ from zipfile import ZipFile
 from .settings import ConfigurationError
 from .enterprise.contracts import SourceRef
 from .enterprise.snapshot import load_documents
+from .multimodal.contracts import MediaRef
+from .multimodal.snapshot import load_documents as load_media_documents
 
 Profile = Literal["generic", "legal", "technical", "structured", "long_document", "petition",
-                  "linkedin", "instagram", "facebook", "x", "enterprise", "code", "api"]
+                  "linkedin", "instagram", "facebook", "x", "enterprise", "code", "api", "multimodal", "image", "table", "diagram"]
 PROFILES = get_args(Profile)
 Strategy = Literal["search", "overview", "summary", "graph"]
 MAX_FILES = 32
@@ -37,12 +39,15 @@ class Chunk:
     locator: str
     excerpt: str
     source: SourceRef | None = None
+    media: MediaRef | None = None
 
     @property
     def chunk_id(self):
         identity = (self.document, self.profile, self.section, self.locator, self.excerpt)
         if self.source is not None:
             identity += (self.source,)
+        if self.media is not None:
+            identity += (self.media,)
         return sha256(repr(identity).encode()).hexdigest()[:32]
 
 
@@ -229,8 +234,9 @@ def build_chunks(root: Path) -> list[Chunk]:
             raise ConfigurationError("Knowledge directory exceeds the chunk limit.")
     try:
         remote = load_documents()
-        local = list(_files(root)) if root.exists() or not remote else []
-        if len(local) + len(remote) > MAX_FILES:
+        multimodal = load_media_documents()
+        local = list(_files(root)) if root.exists() or not (remote or multimodal) else []
+        if len(local) + len(remote) + len(multimodal) > MAX_FILES:
             raise ConfigurationError("Combined knowledge exceeds the file limit.")
         for path, profile in local:
             name = path.relative_to(root).as_posix()
@@ -263,6 +269,15 @@ def build_chunks(root: Path) -> list[Chunk]:
             for section, line, body in _sections(doc.text, doc.profile, {}):
                 for offset, excerpt in _split(body, 1200, 120):
                     add(Chunk(name, doc.profile, section, f"normalized text line {line} char {offset}", excerpt, doc.source))
+        for doc in multimodal:
+            name = f"multimodal/{doc.alias}.md"
+            for unit in doc.units:
+                if unit.media.kind == "table":
+                    add(Chunk(name, doc.profile, unit.locator, unit.locator, unit.text, media=unit.media))
+                    continue
+                for section, line, body in _sections(unit.text, doc.profile, {}):
+                    for offset, excerpt in _split(body, 1200, 120):
+                        add(Chunk(name, doc.profile, section, f"{unit.locator} line {line} char {offset}", excerpt, media=unit.media))
     except ConfigurationError:
         raise
     except Exception:

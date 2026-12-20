@@ -20,6 +20,9 @@ from .enterprise.snapshot import status as enterprise_status
 from .graph.service import GraphRequest, GraphResult, query_graph
 from .settings import ConfigurationError
 
+from .multimodal.contracts import MultimodalStatus
+from .multimodal.snapshot import status as multimodal_status
+
 server = Server(
     "crewai-starter", version=VERSION,
     instructions="Generate research-based articles with CrewAI. Output requires human review.",
@@ -53,6 +56,10 @@ async def list_tools() -> list[types.Tool]:
         types.Tool(name="query_knowledge_graph", description="Inspect bounded local entity relationships and original corpus evidence; no LLM or remote requests.",
                    inputSchema=GraphRequest.model_json_schema(), outputSchema=GraphResult.model_json_schema(),
                    annotations=types.ToolAnnotations(readOnlyHint=True,openWorldHint=False)),
+        types.Tool(name="get_multimodal_status", description="Inspect approved multimodal snapshot freshness and modality counts; no ingestion or remote requests.",
+                   inputSchema={"type":"object","properties":{},"additionalProperties":False},
+                   outputSchema=MultimodalStatus.model_json_schema(),
+                   annotations=types.ToolAnnotations(readOnlyHint=True,openWorldHint=False)),
         types.Tool(name="get_data_catalog", description="List approved structured tables and column metadata; no data rows.",
                    inputSchema={"type":"object","properties":{},"additionalProperties":False},
                    outputSchema=DataCatalog.model_json_schema(),
@@ -71,6 +78,11 @@ def _error(message: str) -> types.CallToolResult:
 
 @server.call_tool(validate_input=False)
 async def call_tool(name: str, arguments: dict):
+    if name == "get_multimodal_status":
+        if arguments:
+            return _error("Invalid multimodal status request.")
+        result = await anyio.to_thread.run_sync(multimodal_status)
+        return result.model_dump(mode="json")
     if name == "query_knowledge_graph":
         try:
             request = GraphRequest.model_validate(arguments)

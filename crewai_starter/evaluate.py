@@ -25,7 +25,7 @@ def evaluate():
             (directory / filename).write_text(content, encoding="utf-8")
         ranks = []
         abstentions = []
-        with patch.dict(os.environ, {"STARTER_RETRIEVAL_MODE": "lexical", "STARTER_STATE_DIR": "", "STARTER_ENTERPRISE_SNAPSHOT": "",
+        with patch.dict(os.environ, {"STARTER_RETRIEVAL_MODE": "lexical", "STARTER_STATE_DIR": "", "STARTER_ENTERPRISE_SNAPSHOT": "", "STARTER_MULTIMODAL_SNAPSHOT": "",
                                      "STARTER_CHUNKING_MODE": "fixed", "STARTER_PARENT_CHILD": "false",
                                      "STARTER_RERANK_MODE": "none", "STARTER_ROUTER_MODE": "rules",
                                      "STARTER_SEMANTIC_THRESHOLD": "0.55"}):

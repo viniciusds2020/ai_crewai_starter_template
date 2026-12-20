@@ -1,0 +1,20 @@
+# Copy to a private operator directory and replace filenames with approved files.
+documents:
+  - alias: scanned-manual
+    file: manual.pdf
+    profile: technical
+    ocr_mode: auto
+    language: por+eng
+  - alias: architecture-diagram
+    file: architecture.png
+    profile: diagram
+    ocr_mode: auto
+    language: eng
+    vision: false
+    caption: "Operator-reviewed diagram description; replace with actual context."
+  - alias: workbook
+    file: report.xlsx
+    profile: table
+  - alias: word-tables
+    file: report.docx
+    profile: table

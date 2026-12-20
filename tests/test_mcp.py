@@ -32,7 +32,7 @@ mcp_server.main()
 class MCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_stdio_session_and_structured_output(self):
         params = StdioServerParameters(
-            command=sys.executable, args=["-c", SERVER_CODE], cwd=str(Path(__file__).resolve().parents[1]), env={"STARTER_DATA_CATALOG": "examples/structured/catalog.yaml", "STARTER_KNOWLEDGE_DIR": "examples/graph", "STARTER_ENTERPRISE_SNAPSHOT": ""}
+            command=sys.executable, args=["-c", SERVER_CODE], cwd=str(Path(__file__).resolve().parents[1]), env={"STARTER_DATA_CATALOG": "examples/structured/catalog.yaml", "STARTER_KNOWLEDGE_DIR": "examples/graph", "STARTER_ENTERPRISE_SNAPSHOT": "", "STARTER_MULTIMODAL_SNAPSHOT": ""}
         )
         with tempfile.TemporaryFile(mode="w+") as logs:
             with anyio.fail_after(30):
@@ -41,7 +41,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                         initialized = await session.initialize()
                         self.assertEqual(initialized.serverInfo.name, "crewai-starter")
                         listed = await session.list_tools()
-                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session", "get_enterprise_status", "query_knowledge_graph", "get_data_catalog", "query_structured_data"])
+                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session", "get_enterprise_status", "query_knowledge_graph", "get_multimodal_status", "get_data_catalog", "query_structured_data"])
                         snapshot = await session.call_tool("get_enterprise_status", {})
                         self.assertFalse(snapshot.isError)
                         self.assertEqual(snapshot.structuredContent["state"], "disabled")
@@ -50,6 +50,9 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(len(graph.structuredContent["edges"]), 2)
                         invalid_graph = await session.call_tool("query_knowledge_graph", {"topic":"Checkout","hops":4})
                         self.assertTrue(invalid_graph.isError)
+                        media = await session.call_tool("get_multimodal_status", {})
+                        self.assertFalse(media.isError)
+                        self.assertEqual(media.structuredContent["state"], "disabled")
                         catalog = await session.call_tool("get_data_catalog", {})
                         self.assertFalse(catalog.isError)
                         self.assertEqual(catalog.structuredContent["tables"][0]["name"], "sales")
