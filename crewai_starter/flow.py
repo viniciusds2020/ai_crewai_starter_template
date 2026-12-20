@@ -10,6 +10,8 @@ from .crew import InvalidArticleError, run_article
 from .schemas import Article
 from .retrieval import RetrievalContext, prepare_context
 from .memory import MemoryNote
+from .knowledge import verified_citations
+from .chunking import Profile, Strategy
 from .settings import ConfigurationError
 from .observability import observe, traced_flow
 
@@ -76,6 +78,8 @@ class ArticleFlow(Flow[ArticleFlowState]):
             allowed = {(hit.document, hit.chunk_id) for hit in self.state.retrieval.knowledge} if self.state.retrieval else set()
             if any((ref.document, ref.chunk_id) not in allowed for ref in article.knowledge_sources):
                 raise InvalidArticleError("Unretrieved local citation.")
+            article.knowledge_sources = verified_citations(article.knowledge_sources,
+                                                            self.state.retrieval.knowledge if self.state.retrieval else [])
         except ConfigurationError:
             self.state.failure_code = "configuration"
             return
@@ -123,8 +127,11 @@ def run_article_flow(
     topic: str, *, verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
     max_attempts: int = 2, require_sources: bool = False,
     use_knowledge: bool = False, memory_notes: list[MemoryNote] | None = None,
+    knowledge_profile: Profile | None = None, knowledge_strategy: Strategy = "search",
 ) -> Article:
     """Run a fresh flow; only a successfully validated article may be exported."""
+    if not use_knowledge and (knowledge_profile is not None or knowledge_strategy != "search"):
+        raise ConfigurationError("Knowledge options require use_knowledge.")
     if not topic.strip():
         raise ConfigurationError("Topic must not be empty.")
     try:
@@ -137,7 +144,8 @@ def run_article_flow(
 
     if use_knowledge or memory_notes is not None:
         with observe("retrieve-context", **{"langfuse.observation.type": "retriever"}) as metrics:
-            state.retrieval = prepare_context(topic.strip(), use_knowledge=use_knowledge, memory_notes=memory_notes)
+            state.retrieval = prepare_context(topic.strip(), use_knowledge=use_knowledge, memory_notes=memory_notes,
+                                              knowledge_profile=knowledge_profile, knowledge_strategy=knowledge_strategy)
             metrics["starter.knowledge_hits"] = len(state.retrieval.knowledge)
             metrics["starter.memory_notes"] = len(state.retrieval.memory)
     flow = ArticleFlow(initial_state=state, tracing=False, suppress_flow_events=True)

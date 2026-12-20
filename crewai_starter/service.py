@@ -2,13 +2,14 @@
 from threading import BoundedSemaphore
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .schemas import Article
 from .settings import ConfigurationError
 from .memory import MemorySessionError, SessionToken, memory_store
+from .chunking import Profile, Strategy
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 ErrorCode = Literal["configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
     "configuration": "The service is not configured. Check server-side settings.",
@@ -29,6 +30,15 @@ class ArticleRequest(BaseModel):
     max_attempts: int = Field(default=2, ge=1, le=3, strict=True)
     require_sources: bool = Field(default=False, strict=True)
     use_knowledge: bool = Field(default=False, strict=True)
+    knowledge_profile: Profile | None = None
+    knowledge_strategy: Strategy = "search"
+
+    @model_validator(mode="after")
+    def profile_requires_knowledge(self):
+        if not self.use_knowledge and (self.knowledge_profile is not None or self.knowledge_strategy != "search"):
+            raise ValueError("Knowledge options require use_knowledge.")
+        return self
+
     memory_session: SessionToken | None = Field(default=None, repr=False)
 
 
@@ -46,6 +56,10 @@ def _run_flow(request: ArticleRequest) -> Article:
         kwargs = {}
         if request.use_knowledge:
             kwargs["use_knowledge"] = True
+            if request.knowledge_profile is not None:
+                kwargs["knowledge_profile"] = request.knowledge_profile
+            if request.knowledge_strategy != "search":
+                kwargs["knowledge_strategy"] = request.knowledge_strategy
         if request.memory_session is not None:
             kwargs["memory_notes"] = memory_store.read(request.memory_session)
         return run_article_flow(

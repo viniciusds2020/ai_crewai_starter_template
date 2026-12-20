@@ -12,3 +12,6 @@ qdrant-client==1.14.3
 duckdb==2.0.1
 
 filelock==3.32.7
+
+pypdf==7.4.2
+python-docx==1.2.0

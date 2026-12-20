@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v2.0
+# CrewAI Starter Template — v2.1
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -11,7 +11,8 @@ flowchart TD
     M[MCP stdio] --> S
     S --> B
     B --> K[Opt-in local RAG]
-    K --> Q[Qdrant sparse or dense index]
+    K --> J[Profile-aware chunking and BM25 / RRF]
+    J --> Q[Qdrant sparse or dense index]
     K --> O[Optional Ollama embeddings]
     K --> U[DuckDB chunk metadata]
     B --> N[Opt-in session memory]
@@ -30,7 +31,7 @@ CrewAI Flows orchestrates the original sequential Crew. The researcher uses a bo
 
 ## Installation
 
-Python 3.11–3.13 is required for the v2.0 dependency set; Python 3.12 is recommended and tested.
+Python 3.11–3.13 is required for the v2.1 dependency set; Python 3.12 is recommended and tested.
 
 ```bash
 python -m venv .venv
@@ -124,7 +125,7 @@ REST and MCP share the same service and Flow. Each process limits concurrent gen
 
 ## Local knowledge and RAG
 
-The opt-in knowledge adapter uses **Qdrant local** and **DuckDB chunk metadata**. Lexical mode (default) uses normalized hashed token counts and needs no embedding provider. Semantic mode uses dense cosine vectors from an operator-managed Ollama server. It replaces lexical retrieval rather than combining the two. CrewAI receives the top matching evidence through task inputs, and local citations are checked against the actual retrieved document/chunk IDs.
+The opt-in knowledge adapter uses **Qdrant local** and **DuckDB chunk metadata**. Lexical mode (default) uses normalized hashed token counts and needs no embedding provider. Semantic mode uses dense cosine vectors from an operator-managed Ollama server. BM25 is an offline term-ranking option, and hybrid mode combines BM25 and dense retrieval using reciprocal rank fusion (RRF). CrewAI receives the top matching evidence through task inputs, and local citations are checked against the actual retrieved document/chunk IDs.
 
 To try it, create the ignored local knowledge directory and copy the synthetic reference:
 
@@ -134,9 +135,9 @@ cp examples/knowledge/architecture.md knowledge/
 python main.py --topic "CrewAI workflow agents" --output my-blog.json --use-knowledge --require-sources
 ```
 
-On Windows, use `Copy-Item examples/knowledge/architecture.md knowledge/`. The operator can configure `STARTER_KNOWLEDGE_DIR` in .env; remote callers cannot choose file paths. The loader reads only direct, non-hidden UTF-8 .md and .txt files, excludes symlinks, and rejects corpora exceeding 32 files, 64 KiB per file or 256 chunks. Chunks are up to 800 characters with 100-character overlap. At most four matching excerpts are sent to the crew. By default the index is recreated per execution. Set `STARTER_STATE_DIR=state` to persist and reuse Qdrant and DuckDB data; corpus or embedding configuration changes trigger a rebuild. A local file lock serializes index access.
+On Windows, use `Copy-Item examples/knowledge/architecture.md knowledge/`. The operator can configure `STARTER_KNOWLEDGE_DIR` in .env; remote callers cannot choose file paths. The loader reads direct files and one level of allowlisted profile folders, rejects symlinks, and bounds the corpus to 32 files and 2,048 chunks. The base text limit is 512 KiB per file; PDF/DOCX/SQLite have additional binary and extraction limits. Search sends four excerpts by default. See the profile table below. By default the index is recreated per execution. Set `STARTER_STATE_DIR=state` to persist and reuse Qdrant and DuckDB data; corpus or embedding configuration changes trigger a rebuild. A local file lock serializes index access.
 
-REST and MCP generation accept `"use_knowledge": true`. Local citations are separate from HTTP sources, for example:
+REST and MCP generation accept `"use_knowledge": true` plus optional `knowledge_profile` and `knowledge_strategy` (search, overview or summary). Local citations are separate from HTTP sources, for example:
 
 ```json
 {
@@ -145,7 +146,116 @@ REST and MCP generation accept `"use_knowledge": true`. Local citations are sepa
 }
 ```
 
-This is an illustrative chunk ID. Actual citations are derived from document content. The final Article has an additive `knowledge_sources` field; hallucinated local citations are rejected and may trigger the Flow's bounded retry.
+This is an illustrative chunk ID. Actual citations are derived from source content, location and profile. Returned citation metadata (profile, section and locator) is replaced with the retrieved values, not trusted from the model. IDs have changed from v2.0 and the persistent vector index rebuilds on the first retrieval; existing exported artifacts keep their old IDs. The final Article has an additive `knowledge_sources` field; hallucinated local citations are rejected and may trigger the Flow's bounded retry.
+
+## v2.1 — domain-aware knowledge engineering
+
+Place trusted, curated sources in the matching directory. Root files and the
+optional generic folder use the backward-compatible generic strategy.
+Classification is explicit (folder), not an LLM classifier. These are sample
+profiles, not access-control boundaries.
+
+| Profile | Sources | Chunking policy | Retrieval strategy |
+|---|---|---|---|
+| generic | TXT, MD, PDF, DOCX | 800 chars, 100 overlap; heading/sentence boundaries | lexical or dense |
+| legal | laws, contracts, judgments | title/chapter/section/article/paragraph hierarchy; 1,200/100 | exact article identifier priority + ranking |
+| technical | manuals, runbooks | numbered or Markdown sections, 1,200/140 | BM25 for error codes and terms, dense for concepts |
+| structured | CSV, JSONL, SQLite snapshots | one complete record with column names, table and row locator | exact terms/BM25 or hybrid; no arbitrary SQL |
+| long_document | reports, books | heading hierarchy, 1,600/160 | search, section coverage overview or extractive summary |
+| petition | curated legal templates | headings and facts/law/requests sections, 1,400/120 | retrieve comparable template sections, not case facts |
+| linkedin / instagram / facebook / x | operator-provided posts | one JSONL record or text post per chunk | per-platform filter, exact terms or semantic similarity |
+
+Text chunks split at heading boundaries and prefer newline/word boundaries.
+Long sections split with overlap. Provenance includes relative source path,
+section, page (PDF) or row ordinal (structured) and stable content-based ID.
+DOCX headings use Word Heading styles; tables are flattened to text. PDF
+extraction is text-layer only; no OCR, layout reconstruction, image extraction
+or guarantee of correct reading order. Use externally OCR'd text for scanned
+documents. Binary source limit: 10 MiB; up to 150 PDF pages, bounded extracted
+text and DOCX decompressed size. Only parse operator-trusted documents.
+
+Social JSONL expects one JSON object per line with a text field and optional
+id/date/metadata. Text exports use a line containing three hyphens between
+posts. No social network scraping, login, API publishing or automatic
+platform synchronization. Fields such as author/date are supplied by the
+operator and not independently verified.
+
+Structured CSV uses explicit headers; JSONL uses one object per line.
+SQLite .sqlite/.db files must be checkpointed standalone snapshots of approved
+tables, opened read-only with no model-generated SQL. Views and virtual
+tables are excluded. No more than 500 rows per file and 4,000 characters per
+record; oversized inputs are rejected, never silently truncated. Export only
+the records/columns intended for this knowledge base: all ordinary tables of
+an approved snapshot may be indexed. This is retrieval over records, not
+a live relational query/aggregation engine. Do not use snippets to infer totals
+or statistics over the full database. A row ordinal is a snapshot locator,
+not a permanent primary key.
+
+### Retrieval options
+
+```dotenv
+# lexical (sparse cosine, backward-compatible), bm25 (local term ranking),
+# semantic (Ollama dense embeddings), hybrid (BM25 + dense RRF)
+STARTER_RETRIEVAL_MODE=bm25
+STARTER_STATE_DIR=state
+```
+
+BM25 is calculated in-memory from the selected profile; its path does not
+need or update the persisted vector index. Hybrid and semantic modes require
+the configured Ollama service. Hybrid uses reciprocal rank fusion with
+constant 60. Legal article identifiers are promoted when exact normalized
+matches are present; this is not statutory citation validation or a guarantee
+of legal applicability. Retrieval scores differ by mode and are not calibrated
+probabilities. Source profiles filter candidates but do not authorize users.
+
+### Inspect first, then generate
+
+Copy the synthetic examples under `examples/knowledge/` into `knowledge/`.
+The repository ignores that runtime directory. Inspect a legal article
+without invoking Groq:
+
+```bash
+python -m crewai_starter.inspect_knowledge --topic "Art. 5 autorização" --profile legal
+python -m crewai_starter.inspect_knowledge --topic "E104" --profile technical
+python -m crewai_starter.inspect_knowledge --topic "A104" --profile structured
+python -m crewai_starter.inspect_knowledge --topic "resumo" --profile long_document --strategy summary
+```
+
+Search is relevance-based (up to five hits; generation uses four).
+Overview ignores relevance and samples representative sections across the
+selected corpus (up to five). Summary scans the selected corpus sections,
+ranks original sentences by term salience, and returns one extract per section
+(up to 20 sections, 500 characters each). Both are extractive coverage
+strategies, not complete or factuality-verified document summaries; for more
+than 20 sections a deterministic subset is used. For a single-document
+summary, curate just that document under long_document. Score zero denotes
+coverage selection, not a relevance probability. CrewAI can synthesize a
+summary using those excerpts but cannot claim full coverage. The cited excerpt
+may be a substring of the original chunk, identified by the original ID.
+
+```bash
+python main.py --topic "Resuma os principais achados e limitações" --output resumo.json --use-knowledge --knowledge-profile long_document --knowledge-strategy summary --require-sources
+```
+
+FastAPI POST /v1/articles and MCP generate_article use the same request:
+
+```json
+{
+  "topic": "Explique o artigo 5 da norma fictícia",
+  "use_knowledge": true,
+  "knowledge_profile": "legal",
+  "knowledge_strategy": "search",
+  "require_sources": true
+}
+```
+
+The default output remains the versioned Article contract with additive
+citation metadata. Templates are source material, not automated filing or
+legal advice. Jurisdiction, version, validity and factual claims need review.
+Generated drafts are not professional legal opinions. The application still
+sends retrieved text to the configured Groq LLM when generating an article;
+inspection alone uses no Groq inference. Use only authorized, non-sensitive
+data in your local environment and external AI providers.
 
 ## Opt-in session memory
 
@@ -166,7 +276,7 @@ Enabling knowledge or using a memory session disables public web tools, includin
 
 **Local retrieval and memory do not mean local inference.** Retrieved excerpts, filenames, prior notes and the topic are still sent to the configured Groq LLM. Use only data authorized for that provider. Do not use real sensitive customer data or credentials. The knowledge directory is shared among authorized users of a trusted local process, not tenant-isolated. Prompts are not a production security boundary. This release uses explicit application-level knowledge and memory adapters with native CrewAI agents and Flows; it does not enable CrewAI's default native Knowledge/Memory storage or implicitly managed embedding providers. Semantic mode sends document chunks and queries to the configured Ollama endpoint; keep it trusted and local.
 
-## v2.0 — deployment and observability
+## v2.0+ — deployment and observability
 
 ### Persistent mode
 
@@ -203,7 +313,7 @@ Semantic queries are embedded locally by the configured service; document
 vectors are cached in persistent mode. The adapter fails closed on malformed
 embeddings or a failed embedding request, rather than silently falling back.
 Positive cosine scores are ranked, not calibrated confidence; review retrieval
-quality on your own corpus. This is dense retrieval, not hybrid search.
+quality on your own corpus. Use `STARTER_RETRIEVAL_MODE=hybrid` for BM25 + dense reciprocal rank fusion.
 
 ### Langfuse self-hosted or Cloud (optional)
 
@@ -334,6 +444,8 @@ crewai_starter/
   flow.py
   service.py
   knowledge.py
+  chunking.py
+  inspect_knowledge.py
   retrieval.py
   memory.py
   storage.py
@@ -353,6 +465,7 @@ tests/
   test_mcp.py
   test_knowledge_memory.py
   test_v2.py
+  test_v21.py
 ```
 
 ## Tests
@@ -379,8 +492,9 @@ Tests cover real CrewAI construction and native Flow routing without provider ca
 - v1.3: authenticated local FastAPI, MCP stdio and a shared generation service.
 - v1.4: local lexical-vector RAG, grounded chunk citations, opt-in session memory.
 - v2.0: optional persistent index and sessions, semantic retrieval via Ollama, metadata-only Langfuse tracing, Docker Compose and CI.
-- Future: hybrid ranking, distributed jobs and authorization, benchmark datasets and production load testing.
+- v2.1: domain-aware document/record chunking, PDF/DOCX, read-only structured snapshots, BM25/hybrid search, extractive summaries and provenance.
+- Future: learned reranking, OCR/layout extraction, live database connectors, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.0 adiciona persistência opcional, RAG semântico via Ollama, observabilidade Langfuse, testes de recuperação, Docker e CI, mantendo a API REST e o MCP local. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v2.1 adiciona estratégias de chunking e recuperação por domínio, BM25 e busca híbrida, resumos extrativos, PDF/DOCX e registros estruturados, sobre a persistência e observabilidade da v2.0. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
