@@ -10,3 +10,5 @@ httpx==0.28.1
 anyio==4.16.0
 qdrant-client==1.14.3
 duckdb==2.0.1
+
+filelock==3.32.7

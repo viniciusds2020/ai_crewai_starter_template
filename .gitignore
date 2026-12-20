@@ -14,3 +14,6 @@ my-blog.json
 
 # Operator-managed local documents (never commit private corpora).
 /knowledge/
+
+# Persistent knowledge and session data must never be committed.
+/state/

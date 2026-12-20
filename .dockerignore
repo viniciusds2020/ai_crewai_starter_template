@@ -1,0 +1,7 @@
+**
+!requirements.txt
+!crewai_starter/
+!crewai_starter/**
+!main.py
+**/__pycache__/
+**/*.pyc

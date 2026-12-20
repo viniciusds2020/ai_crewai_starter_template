@@ -1,0 +1,25 @@
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      STARTER_STATE_DIR: /app/state
+      STARTER_KNOWLEDGE_DIR: /app/knowledge
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - starter-state:/app/state
+      - ./knowledge:/app/knowledge:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+volumes:
+  starter-state:

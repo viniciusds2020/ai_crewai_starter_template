@@ -7,6 +7,7 @@ from .schemas import Article, ResearchReport
 from .retrieval import RetrievalContext
 from .settings import ConfigurationError, Settings
 from .tools import build_tools
+from .observability import observe, record_usage
 
 OUTPUTS = {"text": None, "research_report": ResearchReport, "article": Article}
 
@@ -60,14 +61,16 @@ def run_article(
     retrieval: RetrievalContext | None = None,
 ) -> Article:
     context = retrieval or RetrievalContext()
-    result = build_crew(
-        topic, verbose=verbose, config_dir=config_dir, private_mode=context.restricted,
-    ).kickoff(inputs={
-        "topic": topic.strip(),
-        "context_mode": "local context only; web tools disabled" if context.restricted else "public web",
-        "knowledge_context": context.knowledge_json(),
-        "memory_context": context.memory_json(),
-    })
+    with observe("crew-kickoff", **{"langfuse.observation.type": "chain"}) as metrics:
+        result = build_crew(
+            topic, verbose=verbose, config_dir=config_dir, private_mode=context.restricted,
+        ).kickoff(inputs={
+            "topic": topic.strip(),
+            "context_mode": "local context only; web tools disabled" if context.restricted else "public web",
+            "knowledge_context": context.knowledge_json(),
+            "memory_context": context.memory_json(),
+        })
+        record_usage(metrics, getattr(result, "token_usage", None))
     if not isinstance(result.pydantic, Article):
         raise InvalidArticleError("The final task did not return a validated Article.")
     # Citation integrity is deterministic: every local ID must belong to retrieved evidence.

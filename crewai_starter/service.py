@@ -8,7 +8,7 @@ from .schemas import Article
 from .settings import ConfigurationError
 from .memory import MemorySessionError, SessionToken, memory_store
 
-VERSION = "1.4.0"
+VERSION = "2.0.0"
 ErrorCode = Literal["configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
     "configuration": "The service is not configured. Check server-side settings.",
