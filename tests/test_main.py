@@ -129,7 +129,9 @@ class CrewWiringTests(unittest.TestCase):
     def test_valid_final_output(self, build):
         build.return_value.kickoff.return_value = Mock(pydantic=sample_article())
         self.assertEqual(crew.run_article("AI"), sample_article())
-        build.return_value.kickoff.assert_called_once_with(inputs={"topic": "AI"})
+        build.return_value.kickoff.assert_called_once_with(inputs={
+            "topic": "AI", "context_mode": "public web", "knowledge_context": "[]", "memory_context": "[]",
+        })
 
     @patch("crewai_starter.crew.run_article")
     def test_legacy_run_returns_markdown(self, run):

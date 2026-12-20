@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .configuration import DEFAULT_CONFIG_DIR, load_definition
 from .schemas import Article, ResearchReport
+from .retrieval import RetrievalContext
 from .settings import ConfigurationError, Settings
 from .tools import build_tools
 
@@ -17,6 +18,7 @@ class InvalidArticleError(RuntimeError):
 def build_crew(
     topic: str, settings: Settings | None = None, *,
     verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
+    private_mode: bool = False,
 ):
     if not topic.strip():
         raise ConfigurationError("Topic must not be empty.")
@@ -35,7 +37,7 @@ def build_crew(
     agents = {
         name: Agent(
             role=spec.role, goal=spec.goal, backstory=spec.backstory,
-            tools=[registry[key] for key in spec.tools], llm=llm,
+            tools=[registry[key] for key in spec.tools if not private_mode], llm=llm,
             allow_delegation=False, max_iter=spec.max_iter, verbose=verbose,
         )
         for name, spec in definition.agents.items()
@@ -49,18 +51,29 @@ def build_crew(
         )
     return Crew(
         agents=list(agents.values()), tasks=list(tasks.values()),
-        process=Process.sequential, verbose=verbose, share_crew=False,
+        process=Process.sequential, verbose=verbose, share_crew=False, memory=False,
     )
 
 
 def run_article(
     topic: str, *, verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
+    retrieval: RetrievalContext | None = None,
 ) -> Article:
-    result = build_crew(topic, verbose=verbose, config_dir=config_dir).kickoff(
-        inputs={"topic": topic.strip()}
-    )
+    context = retrieval or RetrievalContext()
+    result = build_crew(
+        topic, verbose=verbose, config_dir=config_dir, private_mode=context.restricted,
+    ).kickoff(inputs={
+        "topic": topic.strip(),
+        "context_mode": "local context only; web tools disabled" if context.restricted else "public web",
+        "knowledge_context": context.knowledge_json(),
+        "memory_context": context.memory_json(),
+    })
     if not isinstance(result.pydantic, Article):
         raise InvalidArticleError("The final task did not return a validated Article.")
+    # Citation integrity is deterministic: every local ID must belong to retrieved evidence.
+    allowed = {(hit.document, hit.chunk_id) for hit in context.knowledge}
+    if any((ref.document, ref.chunk_id) not in allowed for ref in result.pydantic.knowledge_sources):
+        raise InvalidArticleError("The article cited a local chunk that was not retrieved.")
     return result.pydantic
 
 

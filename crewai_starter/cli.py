@@ -17,6 +17,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Maximum crew attempts for invalid outputs (1-3).")
     parser.add_argument("--require-sources", action="store_true",
                         help="Reject articles with no reported sources.")
+    parser.add_argument("--use-knowledge", action="store_true", help="Retrieve local knowledge; disable public web search.")
     parser.add_argument("--verbose", action="store_true", help="Enable detailed agent output.")
     args = parser.parse_args(argv)
     if not args.topic.strip():
@@ -30,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
         article = run_article_flow(
             args.topic.strip(), verbose=args.verbose, config_dir=args.config_dir,
             max_attempts=args.max_attempts, require_sources=args.require_sources,
+            **({"use_knowledge": True} if args.use_knowledge else {}),
         )
         content = article.model_dump_json(indent=2) + "\n" if extension == ".json" else article.to_markdown()
         with args.output.open("x", encoding="utf-8") as output:
