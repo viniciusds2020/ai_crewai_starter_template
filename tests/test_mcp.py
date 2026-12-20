@@ -1,0 +1,63 @@
+"""Exercise actual MCP client/server stdio transport with synthetic generation."""
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+import anyio
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from crewai_starter.schemas import Article
+
+
+# The subprocess mocks the generation boundary; actual JSON-RPC and schemas remain in use.
+SERVER_CODE = """
+import os
+from crewai_starter import mcp_server
+from crewai_starter.schemas import Article
+from crewai_starter.service import ServiceError
+def fake(request):
+    print('synthetic stdout log', flush=True)
+    os.write(1, b'synthetic fd log\\n')
+    if request.topic == 'fail':
+        raise ServiceError('execution')
+    return Article(title='Example', content=request.topic, sources=[])
+mcp_server.generate_article = fake
+mcp_server.main()
+"""
+
+
+class MCPTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_stdio_session_and_structured_output(self):
+        params = StdioServerParameters(
+            command=sys.executable, args=["-c", SERVER_CODE], cwd=str(Path(__file__).resolve().parents[1])
+        )
+        with tempfile.TemporaryFile(mode="w+") as logs:
+            with anyio.fail_after(30):
+                async with stdio_client(params, errlog=logs) as (read, write):
+                    async with ClientSession(read, write) as session:
+                        initialized = await session.initialize()
+                        self.assertEqual(initialized.serverInfo.name, "crewai-starter")
+                        listed = await session.list_tools()
+                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article"])
+                        tool = listed.tools[0]
+                        self.assertIn("topic", tool.inputSchema["properties"])
+                        self.assertIn("title", tool.outputSchema["properties"])
+                        result = await session.call_tool("generate_article", {"topic": "AI"})
+                        self.assertFalse(result.isError)
+                        self.assertEqual(Article.model_validate(result.structuredContent).content, "AI")
+                        invalid = await session.call_tool("generate_article", {"topic": "AI", "max_attempts": 0})
+                        self.assertTrue(invalid.isError)
+                        failed = await session.call_tool("generate_article", {"topic": "fail"})
+                        self.assertTrue(failed.isError)
+                        self.assertIn("execution", failed.content[0].text)
+            logs.seek(0)
+            output = logs.read()
+            self.assertIn("synthetic stdout log", output)
+            self.assertIn("synthetic fd log", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

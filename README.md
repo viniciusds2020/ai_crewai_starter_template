@@ -1,4 +1,4 @@
-# CrewAI Starter Template — v1.2
+# CrewAI Starter Template — v1.3
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
 
@@ -7,6 +7,9 @@ A modular Python starter for building multi-agent workflows with deterministic r
 ```mermaid
 flowchart TD
     A[CLI or Python] --> B[Initialize typed Flow state]
+    R[FastAPI REST] --> S[Shared Article Service]
+    M[MCP stdio] --> S
+    S --> B
     B --> C[Run YAML-driven Crew]
     C --> D[Researcher and Writer]
     D --> E[Validate Article and source policy]
@@ -20,7 +23,7 @@ CrewAI Flows orchestrates the original sequential Crew. The researcher uses a bo
 
 ## Installation
 
-Python 3.10–3.13 is supported by the selected CrewAI release; Python 3.12 is recommended and tested.
+Python 3.11–3.13 is required for the v1.3 dependency set (FastAPI and Uvicorn require 3.11+); Python 3.12 is recommended and tested.
 
 ```bash
 python -m venv .venv
@@ -38,6 +41,79 @@ python main.py --topic "AI architecture" --output my-blog.json
 ```
 
 Markdown and JSON are different representations of the same Article schema (each command runs the crew again). The CLI now runs the native CrewAI Flow by default. Files are not overwritten. Use an existing directory for the output. Store private generated reports in the ignored `outputs/` directory. Enable `--verbose` only for local debugging.
+
+## REST API (FastAPI)
+
+The API binds only to loopback by default. Generate a separate local service key:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Set `STARTER_API_KEY` in your local `.env` (at least 32 characters). Do not reuse your Groq key. Start the API from the repository root:
+
+```bash
+python -m uvicorn crewai_starter.api:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000/docs for Swagger/OpenAPI. Use **Authorize** with the local service key.
+
+| Endpoint | Method | Description |
+|---|---|---|
+| /health | GET | Process liveness only (no provider call) |
+| /v1/articles | POST | Run the CrewAI Flow and return the Article JSON contract |
+| /docs | GET | Interactive API documentation |
+
+For a shell client, set/export the same service key in its environment (the server's .env is not automatically loaded into the shell):
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/articles \
+  -H "X-API-Key: $STARTER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"topic":"Agentic AI","max_attempts":2,"require_sources":true}'
+```
+
+Requests accept only a topic (1–500 characters), 1–3 generation attempts, and the optional source-presence policy. Clients cannot select local files, tools, prompts or model configuration. Invalid requests return 422, missing/invalid service keys 401, unconfigured service 503, busy 429, and Flow failures 502. Errors do not include raw provider exceptions.
+
+## MCP server (local stdio)
+
+The server uses the official MCP Python SDK v1.x pinned for compatibility with CrewAI. It exposes a single typed tool, `generate_article`, with the same input and Article output schemas as REST.
+
+From the repository root, launch the server:
+
+```bash
+python -m crewai_starter.mcp_server
+```
+
+This starts a stdio protocol subprocess, **not** an HTTP endpoint. A compatible local MCP host should launch it with the project virtual environment's Python and the repository as its working directory. Supply the Groq key via the server's local .env or the host's secret environment settings; do not put real keys in shared client configuration.
+
+The following Python SDK client demonstrates discovery without calling the LLM:
+
+```python
+import asyncio
+import sys
+from pathlib import Path
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+async def main():
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "crewai_starter.mcp_server"],
+        cwd=str(Path.cwd()),
+    )
+    async with stdio_client(params) as (reader, writer):
+        async with ClientSession(reader, writer) as session:
+            await session.initialize()
+            tools = await session.list_tools()
+            print([tool.name for tool in tools.tools])
+
+asyncio.run(main())
+```
+
+Invoke `generate_article` through the host only when a generation is intended; it uses the configured LLM and may incur costs. MCP returns structured JSON. Its dedicated process sends logs to stderr and reserves stdout for JSON-RPC. It does not expose a remote MCP endpoint.
+
+REST and MCP share the same service and Flow. Each process limits concurrent generation to one call; that is not a distributed rate limiter. Keep both interfaces local/trusted. A public deployment would require TLS, stronger authentication/authorization, request and cost quotas, monitoring, and durable job handling.
 
 ## Flow policies
 
@@ -99,12 +175,18 @@ crewai_starter/
   tools.py
   crew.py
   flow.py
+  service.py
+  api.py
+  mcp_server.py
   config/
     agents.yaml
     tasks.yaml
 tests/
   test_main.py
   test_flow.py
+  test_service.py
+  test_api.py
+  test_mcp.py
 ```
 
 ## Tests
@@ -113,7 +195,7 @@ tests/
 python -m unittest discover -s tests -v
 ```
 
-Tests cover real CrewAI construction and native Flow routing without provider calls, YAML validation, output schemas, mocked searches, bounded retries, terminal failures and CLI file generation. No real API key is required for tests. A live end-to-end run requires a valid Groq key and network access.
+Tests cover real CrewAI construction and native Flow routing without provider calls, YAML validation, output schemas, mocked searches, bounded retries, terminal failures, CLI, HTTP authentication/contract handling and real MCP stdio protocol integration. API and MCP tests simulate the generation boundary. No real API key is required for tests. A live end-to-end run requires a valid Groq key and network access.
 
 ## Security and privacy
 
@@ -128,8 +210,9 @@ Tests cover real CrewAI construction and native Flow routing without provider ca
 - v1.0: native CrewAI integration, pinned direct dependencies, CLI and tests.
 - v1.1: declarative YAML, modular architecture, Pydantic contracts and JSON export.
 - v1.2: native CrewAI Flows, typed state, conditional routing and bounded retries.
-- Future: API, knowledge, memory, observability and deployment.
+- v1.3: authenticated local FastAPI, MCP stdio and a shared generation service.
+- Future: knowledge, memory, observability and deployment.
 
 ## Português
 
-Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. Os testes automatizados não exigem credenciais reais.
+Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v1.3 disponibiliza a mesma geração via API REST autenticada e ferramenta MCP local. Os testes automatizados não exigem credenciais reais.
