@@ -4,6 +4,7 @@ from uuid import uuid4
 from ..governance.policy import assert_action, enabled, GovernanceError, screen_model
 from ..platform import store as jobs
 from ..saas import limits
+from ..billing import service as billing
 from .contracts import (ProcessSummary, ProcessStatus, StepEvent, AgentStep,
                         ApprovalStep, ProcessRequest)
 
@@ -91,6 +92,8 @@ def insert_prepared(conn,request,scope):
     limits.process_admission(conn,scope[0])
     id=uuid4().hex
     stamp=jobs.now()
+    if billing.metering_enabled(conn,stamp[:7]):
+        billing.reserve(conn,scope[0],limits.plan_for_current(),stamp[:7],"process_runs")
     conn.execute("""INSERT INTO processes(id,tenant,principal,revision,event_id,request,status,step,created,updated)
                   VALUES(?,?,?,?,?,?,'queued',?,?,?)""",(id,*scope,request.event_id,payload,request.steps[0].id,stamp,stamp))
     return _status(conn,_get(conn,id,scope))

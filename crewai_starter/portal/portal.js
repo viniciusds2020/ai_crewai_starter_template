@@ -11,6 +11,7 @@ const pages = [
   ["processes", "Processos e agendas", "automation", "▤"],
   ["integrations", "Integrações", "integration_request|integration_review", "⇄"],
   ["usage", "Plano e consumo", "saas_usage", "▥"],
+  ["billing", "Cobrança", "saas_usage", "¤"],
   ["audit", "Auditoria", "audit", "◇"],
   ["members", "Usuários e acessos", "identity_admin", "⊞"],
 ];
@@ -201,6 +202,26 @@ const views={
       metric("Jobs sem tokens completos",num(r.jobs_with_unknown_tokens))),notice("O custo conhecido pode ser parcial. Ausência de estimativa não significa custo zero.")),
       panel("Orçamento diário LLMOps",ops?el("div","grid metrics",metric("Limite diário",money(ops.tenant_daily_budget_micro_usd/1e6,"USD")),metric("Custo observado",money(ops.known_micro_usd/1e6,"USD")),metric("Saldo conhecido",money(ops.tenant_known_remaining_micro_usd==null?null:ops.tenant_known_remaining_micro_usd/1e6,"USD"),ops.estimate_complete?"Estimativa observada":"Estimativa incompleta")):notice("Perfil de custo LLMOps não disponível.")),
       panel("Governança de consumo",details(r))));
+  },
+  async billing(){
+    const data=await optional("/v1/billing/periods");
+    if(!data){show(el("div","section",heading("Cobrança","Demonstrativos comerciais do seu espaço."),notice("Cobrança não habilitada ou indisponível.")));return;}
+    const root=el("div","section",heading("Cobrança","Mensalidade, franquias e excedentes dos ciclos comerciais em UTC."));
+    if(!data.periods.length){root.append(notice("Nenhum ciclo comercial disponível."));show(root);return;}
+    const period=select(Object.fromEntries(data.periods.map(p=>[p.period,p.period+" · "+(p.status==="closed"?"Fechado":"Aberto")])));
+    if(data.periods.some(p=>p.period===data.current_period))period.value=data.current_period;
+    const body=el("div","section");
+    async function loadStatement(){
+      const r=await api("/v1/billing/statement",{period:period.value});
+      const units={agent_jobs:"Trabalhos de agentes iniciados",automation_records:"Registros de automação",process_runs:"Processos aceitos"};
+      const table=el("table","",el("thead","",el("tr","",["Unidade","Consumo","Franquia","Excedente","Valor"].map(t=>el("th","",t)))),
+        el("tbody","",r.lines.map(l=>el("tr","",el("td","",units[l.unit]),el("td","",num(l.used)),el("td","",num(l.included)),el("td","",num(l.overage)+" × "+money(l.overage_brl_cents/100,"BRL")),el("td","",money(l.amount_brl_cents/100,"BRL"))))));
+      body.replaceChildren(panel("Demonstrativo · "+r.period,el("div","grid metrics",metric("Mensalidade",money(r.monthly_fee_brl_cents/100,"BRL")),metric("Excedentes",money((r.total_brl_cents-r.monthly_fee_brl_cents)/100,"BRL")),metric(r.status==="closed"?"Total fechado":"Total parcial",money(r.total_brl_cents/100,"BRL"))),
+        el("div","rows",table),notice(r.status==="closed"?"Ciclo fechado. Nenhum pagamento foi processado.":"Valor parcial, sujeito ao consumo até o fechamento."),
+        notice("Demonstrativo comercial, não é nota fiscal ou confirmação de pagamento.")));
+    }
+    period.addEventListener("change",()=>run(loadStatement));
+    root.append(panel("Ciclo comercial",field("Período",period)),body);show(root);await loadStatement();
   },
   async members(){
     const data=await api("/v1/identity/members");

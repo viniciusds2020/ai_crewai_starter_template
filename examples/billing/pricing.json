@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "plans": [
+    {
+      "code": "starter",
+      "monthly_fee_brl_cents": 99000,
+      "agent_jobs": {"included": 100, "overage_brl_cents": 200},
+      "automation_records": {"included": 5000, "overage_brl_cents": 2},
+      "process_runs": {"included": 100, "overage_brl_cents": 100},
+      "fx_micro_brl_per_usd": 5000000
+    },
+    {
+      "code": "deterministic",
+      "monthly_fee_brl_cents": 49000,
+      "agent_jobs": {"included": 0, "overage_brl_cents": 0},
+      "automation_records": {"included": 2500, "overage_brl_cents": 2},
+      "process_runs": {"included": 50, "overage_brl_cents": 100},
+      "fx_micro_brl_per_usd": 5000000
+    }
+  ]
+}

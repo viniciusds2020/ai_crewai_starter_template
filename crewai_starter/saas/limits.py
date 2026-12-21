@@ -102,6 +102,8 @@ def reserve_automation(records):
     """Count attempted executions, including failures after reservation. No payload retained."""
     plan=plan_for_current()
     if plan is None:
+        from ..billing import service as billing
+        billing.active()
         return
     tenant=current().tenant.id
     from ..platform import store
@@ -113,6 +115,8 @@ def reserve_automation(records):
             raise GovernanceError(503,"SaaS automation meter capacity reached.")
         if (row[0] if row else 0)+records>plan.automation_records_per_day:
             raise QuotaError()
+        from ..billing import service as billing
+        billing.reserve(conn,tenant,plan,stamp[:7],"automation_records",records,automation_run=True)
         conn.execute("""INSERT INTO saas_automation_daily VALUES(?,?,1,?)
                      ON CONFLICT(tenant,day) DO UPDATE SET runs=runs+1,records=records+excluded.records""",
                      (tenant,stamp,records))

@@ -2003,3 +2003,14 @@ The portal adds a tenant-scoped member directory and SSO session revocation,
 while operator CLI supports controlled identity onboarding. No self-service
 registration or billing. Default off; configure and validate with HTTPS and a
 real identity provider before production. See [identity setup](docs/identity.md).
+
+## V4.5 — Billing, Subscriptions & Monetization
+
+Optional operator-controlled monthly BRL billing ledger for the existing SaaS
+platform. Immutable per-tenant tariff snapshots, included units and overages,
+transactional metering of started agent jobs, automation records and accepted
+processes; prior cycles remain stable after pricing changes. Tenant portal
+shows commercial usage statements only. Operator CLI opens and closes cycles
+and reports model-cost contribution with explicit missing-cost indicators.
+No payments, taxes, NFS-e, real invoice issuance or automatic collection.
+See [billing setup](docs/billing.md).

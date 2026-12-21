@@ -9,6 +9,7 @@ from uuid import uuid4
 from ..governance.policy import enabled, assert_action, screen_model
 from ..settings import Settings
 from ..saas import limits
+from ..billing import service as billing
 from .contracts import JobStatus,JobList,JobRequest,Draft,Decision,Usage,Review
 
 MAX_JOBS=1000
@@ -108,6 +109,8 @@ def insert_prepared(conn, request: JobRequest, owner, route):
     limits.job_admission(conn,owner[0])
     id=uuid4().hex
     timestamp=now()
+    if billing.metering_enabled(conn,timestamp[:7]):
+        billing.admission(conn,owner[0],limits.plan_for_current(),timestamp[:7])
     conn.execute("""INSERT INTO jobs(id,tenant,principal,revision,template,request,route,status,created,updated)
                     VALUES(?,?,?,?,?,?,?,'queued',?,?)""",(id,*owner,request.template,request.model_dump_json(),route,timestamp,timestamp))
     _event(conn,id,"queued")
@@ -172,24 +175,34 @@ def claim(daily_limit):
         stamp=now()
         if conn.execute("SELECT count(*) FROM jobs WHERE started>=?",(stamp[:10],)).fetchone()[0]>=daily_limit:
             return None
+        metering=billing.metering_enabled(conn,stamp[:7])
         if limits.on():
             plans,revision=limits.plans()
             row=None
+            billable=False
             for candidate in conn.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created,id"):
                 plan=plans.get(candidate["tenant"])
                 # Revoked/old jobs still go through existing fail-closed worker authorization.
-                if (plan is None or not plan.active or candidate["revision"]!=revision or
-                    limits.count(conn,"SELECT count(*) FROM jobs WHERE tenant=? AND started>=?",
-                                 (candidate["tenant"],stamp[:10]))<plan.jobs_per_day):
+                if plan is None or not plan.active or candidate["revision"]!=revision:
                     row=candidate
+                    billable=False
+                    break
+                if (limits.count(conn,"SELECT count(*) FROM jobs WHERE tenant=? AND started>=?",
+                                 (candidate["tenant"],stamp[:10]))<plan.jobs_per_day
+                    and billing.eligible(conn,candidate["tenant"],plan,stamp[:7])):
+                    row=candidate
+                    billable=True
                     break
         else:
+            billable=False
             row=conn.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created,id LIMIT 1").fetchone()
         if not row:
             return None
+        if billable and metering:
+            billing.start_job(conn,row,plan,stamp[:7])
         conn.execute("UPDATE jobs SET status='running',started=?,updated=? WHERE id=?",(stamp,stamp,row["id"]))
         _event(conn,row["id"],"running")
-        return {**dict(row),"started":stamp}
+        return {**dict(row),"started":stamp,"billing_ineligible":metering and not billable}
 
 
 def finish(id,result:Draft|None,usage:Usage,error=None):
@@ -202,6 +215,7 @@ def finish(id,result:Draft|None,usage:Usage,error=None):
                             (state,now(),payload if state=="review" else None,usage.model_dump_json(),error,id))
         if result.rowcount!=1:
             raise JobError(409,"Unexpected worker state.")
+        billing.complete_job(conn,id,usage)
         _event(conn,id,state)
 
 
@@ -210,6 +224,7 @@ def recover():
     with db() as conn:
         ids=[r[0] for r in conn.execute("SELECT id FROM jobs WHERE status='running'")]
         for id in ids:
+            billing.complete_job(conn,id)
             conn.execute("UPDATE jobs SET status='failed',error='interrupted',updated=? WHERE id=?",(now(),id))
             _event(conn,id,"failed")
         return len(ids)
