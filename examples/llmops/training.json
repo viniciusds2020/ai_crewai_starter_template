@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "id": "case-0",
+      "group": "routing",
+      "provenance": "synthetic",
+      "approved_for_training": true,
+      "license": "CC0 synthetic example",
+      "instruction": "What does a router do?",
+      "answer": "It selects an authorized retrieval strategy."
+    },
+    {
+      "id": "case-1",
+      "group": "routing",
+      "provenance": "synthetic",
+      "approved_for_training": true,
+      "license": "CC0 synthetic example",
+      "instruction": "What if no evidence exists?",
+      "answer": "Abstain and request verified evidence."
+    },
+    {
+      "id": "case-2",
+      "group": "operations",
+      "provenance": "synthetic",
+      "approved_for_training": true,
+      "license": "CC0 synthetic example",
+      "instruction": "What does a heartbeat indicate?",
+      "answer": "Process liveness, not task progress."
+    },
+    {
+      "id": "case-3",
+      "group": "operations",
+      "provenance": "synthetic",
+      "approved_for_training": true,
+      "license": "CC0 synthetic example",
+      "instruction": "How to restore safely?",
+      "answer": "Verify the backup while offline before restarting."
+    },
+    {
+      "id": "case-4",
+      "group": "review",
+      "provenance": "synthetic",
+      "approved_for_training": true,
+      "license": "CC0 synthetic example",
+      "instruction": "Who approves drafts?",
+      "answer": "An authorized human reviewer."
+    },
+    {
+      "id": "case-5",
+      "group": "review",
+      "provenance": "synthetic",
+      "approved_for_training": true,
+      "license": "CC0 synthetic example",
+      "instruction": "What if a citation is missing?",
+      "answer": "Flag the output for revision."
+    }
+  ]
+}

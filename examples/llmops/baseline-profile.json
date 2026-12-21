@@ -1,0 +1,9 @@
+{
+  "route": "groq/example-baseline",
+  "artifact_revision": "synthetic-v1",
+  "input_micro_usd_per_mtok": 1000000,
+  "output_micro_usd_per_mtok": 2000000,
+  "max_job_micro_usd": 10000,
+  "max_tenant_day_micro_usd": 50000,
+  "max_deployment_day_micro_usd": 100000
+}

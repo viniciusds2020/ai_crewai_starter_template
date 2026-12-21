@@ -9,6 +9,7 @@ from .knowledge import verified_citations
 from .settings import ConfigurationError, Settings, build_llm
 from .tools import build_tools
 from .observability import observe, record_usage
+from .llmops.budget import tracked_kickoff
 from .workforce.catalog import Specialty, definition_for
 
 OUTPUTS = {"text": None, "research_report": ResearchReport, "article": Article}
@@ -67,9 +68,9 @@ def run_article(
     context = retrieval or RetrievalContext()
     with observe("crew-kickoff", **{"langfuse.observation.type": "chain"}) as metrics:
         options = {"specialty":specialty} if specialty is not None else {}
-        result = build_crew(
+        result = tracked_kickoff(build_crew(
             topic, verbose=verbose, config_dir=config_dir, private_mode=context.restricted, **options,
-        ).kickoff(inputs={
+        ), inputs={
             "topic": topic.strip(),
             "context_mode": ("local context only; web tools disabled; overview sampling, partial coverage"
                              if context.strategy == "overview" else

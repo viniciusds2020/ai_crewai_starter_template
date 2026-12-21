@@ -54,6 +54,9 @@ class Usage(Contract):
     completion_tokens: int | None = Field(default=None,ge=0)
     total_tokens: int | None = Field(default=None,ge=0)
     estimated_cost_usd: float | None = Field(default=None,ge=0,allow_inf_nan=False)
+    llmops_cost_micro_usd: int | None = Field(default=None,ge=0)
+    llmops_profile: str | None = Field(default=None,pattern=r"^[a-f0-9]{64}$")
+    llmops_attempted: bool | None = None
 
 
 class JobStatus(JobRef):

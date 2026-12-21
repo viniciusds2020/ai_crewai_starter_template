@@ -23,11 +23,22 @@ jobs:
       - run: python -m crewai_starter.graph.evaluate
       - run: python -m crewai_starter.agentic.evaluate
       - run: python -m crewai_starter.evaluation --answers examples/evaluation/answers.json --report evaluation-report.json
+      - run: >-
+          python -m crewai_starter.llmops compare
+          --dataset examples/evaluation/goldens.json --corpus examples/evaluation/corpus
+          --gates examples/evaluation/gates.json
+          --baseline-answers examples/llmops/baseline-answers.json
+          --candidate-answers examples/llmops/candidate-answers.json
+          --baseline-profile examples/llmops/baseline-profile.json
+          --candidate-profile examples/llmops/candidate-profile.json
+          --thresholds examples/llmops/thresholds.json --report llmops-comparison.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: evaluation-report
-          path: evaluation-report.json
+          path: |
+            evaluation-report.json
+            llmops-comparison.json
           if-no-files-found: ignore
   container:
     runs-on: ubuntu-latest

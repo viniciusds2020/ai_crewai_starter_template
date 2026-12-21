@@ -144,7 +144,7 @@ def preflight(*, integrity=False):
             checks[name] = True
 
     check("governance", production)
-    check("model_config", Settings.from_env)
+    check("model_config", lambda: Settings.from_env().admission_route)
     from .integrations.store import validate_config
     if os.getenv("STARTER_INTEGRATIONS", "off") != "off":
         check("integration_config", validate_config)
@@ -175,7 +175,7 @@ def initialize():
     from .triggers import store as triggers
     from .governance.audit import _db
     production()
-    Settings.from_env()
+    Settings.from_env().admission_route
     paths(missing=True)
     if required_workers():
         heartbeat_dir()

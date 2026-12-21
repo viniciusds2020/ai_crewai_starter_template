@@ -73,15 +73,22 @@ class Settings:
 
     @property
     def admission_route(self):
+        from .llmops.budget import profile_for
+        return self.route_for_profile(profile_for(self))
+
+    def route_for_profile(self, profile):
+        route = self.route
         if self.provider == "ollama":
-            return f"{self.route}@{sha256(ollama_endpoint(self.base_url or '').encode()).hexdigest()}"
-        return self.route
+            route += "@" + sha256(ollama_endpoint(self.base_url or "").encode()).hexdigest()
+        return route + ("#"+profile.fingerprint if profile else "")
 
 
 def build_llm(settings: Settings, *, temperature: float, timeout: int):
     """Create CrewAI's native LLM with explicit operator-selected provider."""
     from .saas.limits import require_metered_model
     require_metered_model()
+    from .llmops.budget import check_model
+    check_model(settings)
     from crewai import LLM
     if not _allowed(settings.provider):
         raise ConfigurationError("Model provider is not allowed in this deployment.")
