@@ -3,6 +3,7 @@ import os
 from ..settings import Settings,build_llm,ConfigurationError
 from ..governance.policy import screen_model
 from ..observability import record_usage
+from ..llmops.budget import tracked_kickoff
 from .contracts import Review
 
 
@@ -21,7 +22,7 @@ def build_review_crew(settings):
 def review(topic,article,settings):
     payload=article.model_dump_json()
     screen_model(topic,payload)
-    result=build_review_crew(settings).kickoff(inputs={"topic":topic,"draft":payload})
+    result=tracked_kickoff(build_review_crew(settings),inputs={"topic":topic,"draft":payload})
     record_usage({},getattr(result,"token_usage",None))
     if not isinstance(result.pydantic,Review):
         raise ConfigurationError("Supervisor returned invalid review.")

@@ -50,6 +50,7 @@ _ACTIONS = {
     **{"/v1/integrations/"+suffix:"integration_review" for suffix in ("review/pending","review/preview","review/decision")},
     **{"/v1/workforce/"+suffix:"automation" for suffix in ("catalog","missions","missions/status","missions/decision")},
     "/v1/saas/plan":"saas_usage", "/v1/saas/usage":"saas_usage",
+    "/v1/llmops/usage":"saas_usage",
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
     **{"/v1/processes"+suffix:"automation" for suffix in ("","/status","/decision","/cancel")},
     **{"/v1/triggers/"+suffix:"automation" for suffix in (
@@ -351,6 +352,16 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.exception_handler(integrations.IntegrationError)
     async def integration_error(_: Request, exc: integrations.IntegrationError):
         return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+
+    @app.get("/v1/llmops/usage",tags=["llmops"],dependencies=[Depends(require_key)])
+    def llmops_usage():
+        from .llmops.service import usage
+        try:
+            return usage()
+        except GovernanceError as exc:
+            raise HTTPException(exc.status,detail=str(exc)) from None
+        except ConfigurationError:
+            raise HTTPException(503,detail="LLMOps profile unavailable.") from None
 
     @app.get("/v1/integrations/catalog", tags=["integrations"], dependencies=[Depends(require_key)])
     def integration_catalog():

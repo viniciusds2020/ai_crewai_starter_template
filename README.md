@@ -1971,3 +1971,13 @@ approved Teams channel messages, HubSpot tasks and Odoo sales order counts.
 Exact per-tenant destinations, separate reviewer identity, explicit preview
 digest, durable execution and conservative unknown-outcome recovery. REST and
 proposal-only MCP, no automatic outbound retries. See [Enterprise integrations](docs/integrations.md).
+
+## V4.2 — LLMOps & Model Economics
+
+Optional operator-owned pricing/artifact profiles bind queued work to the
+selected model configuration. Governed SaaS workers apply observed job and
+daily cost brakes and quarantine incomplete/over-budget results. Offline
+recorded model comparisons extend the existing citation and quality gates;
+curated, explicitly approved training data can be exported as group-split
+chat JSONL with checksums. See [LLMOps](docs/llmops.md) for details and limits.
+No live training or automatic model promotion is performed.

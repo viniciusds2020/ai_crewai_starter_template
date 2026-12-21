@@ -8,6 +8,7 @@ from ..governance.policy import enabled,authorize,read_policy,GovernanceError,sc
 from ..settings import Settings,ConfigurationError
 from ..service import generate_article,ServiceError
 from ..observability import collect_usage
+from ..llmops import budget
 from .contracts import JobRequest,Draft,Usage
 from .supervisor import review
 from . import store
@@ -58,26 +59,42 @@ def _integer(name,default,minimum,maximum):
 
 def execute(row,token_limit):
     result,error=None,None
+    profile=None
+    attempted=False
+    b=None
     with collect_usage() as totals:
         try:
             with job_authorization(row), worker_model_scope():
                 token_limit=effective_token_limit(token_limit)
                 settings=Settings.from_env()
-                if settings.admission_route!=row["route"]:
+                profile=budget.profile_for(settings)
+                if settings.route_for_profile(profile)!=row["route"]:
                     raise ConfigurationError("Job model route changed.")
-                request=JobRequest.model_validate_json(row["request"])
-                article=generate_article(request.article_request())
-                if not article.knowledge_sources:
-                    raise ConfigurationError("Knowledge citation required.")
-                screen_model(article.model_dump_json())
-                # Stop before second crew if observed budget is already exceeded.
-                if enabled() and read_policy()[1]!=row["revision"]:
-                    raise GovernanceError(403,"Job authorization changed.")
-                first=usage(totals)
-                if token_limit and (first.total_tokens is None or first.total_tokens>token_limit):
-                    error="token_budget"
-                else:
-                    result=Draft(job_id=row["id"],article=article,review=review(request.topic,article,settings))
+                allowance=budget.remaining(row,profile) if profile else 0
+                with budget.scoped(profile,row["route"],allowance,totals) as b:
+                    if b:
+                        b.check()
+                    request=JobRequest.model_validate_json(row["request"])
+                    attempted=True
+                    article=generate_article(request.article_request())
+                    if not article.knowledge_sources:
+                        raise ConfigurationError("Knowledge citation required.")
+                    screen_model(article.model_dump_json())
+                    if enabled() and read_policy()[1]!=row["revision"]:
+                        raise GovernanceError(403,"Job authorization changed.")
+                    first=usage(totals)
+                    if token_limit and (first.total_tokens is None or first.total_tokens>token_limit):
+                        error="token_budget"
+                    else:
+                        if b:
+                            # A successful article must have a provider usage report.
+                            if not totals["reports"]:
+                                totals["incomplete"]+=1
+                            b.check()
+                        before_review=totals["reports"]
+                        result=Draft(job_id=row["id"],article=article,review=review(request.topic,article,settings))
+                        if b and totals["reports"]==before_review:
+                            totals["incomplete"]+=1
         except GovernanceError:
             error="authorization_changed"
         except ServiceError as exc:
@@ -91,6 +108,21 @@ def execute(row,token_limit):
     observed=usage(totals)
     if token_limit and not error and (observed.total_tokens is None or observed.total_tokens>token_limit):
         error="token_budget"
+    if profile:
+        cost = 0 if not attempted else (
+            profile.estimate(totals["prompt_tokens"],totals["completion_tokens"])
+            if totals["reports"] and not totals["incomplete"] else None)
+        # A failure during possibly paid execution with no trustworthy complete
+        # outcome is treated conservatively as unknown, not a zero-dollar run.
+        if attempted and error not in {None,"token_budget","cost_budget"} and not (b and b.blocked):
+            cost=None
+        if (b and b.blocked) or (attempted and (cost is None or (b and cost>b.allowance))):
+            error="cost_budget"
+        observed=observed.model_copy(update={"estimated_cost_usd":cost/1e6 if cost is not None else None,
+            "llmops_cost_micro_usd":cost,"llmops_profile":profile.fingerprint,"llmops_attempted":attempted})
+    elif not attempted:
+        # New pre-dispatch failures are provably free even if configuration drifted.
+        observed=observed.model_copy(update={"llmops_cost_micro_usd":0,"llmops_attempted":False})
     store.finish(row["id"],result if not error else None,observed,error)
 
 

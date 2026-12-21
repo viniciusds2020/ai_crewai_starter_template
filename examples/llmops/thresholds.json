@@ -1,0 +1,4 @@
+{
+  "max_candidate_cost_ratio": 0.8,
+  "max_candidate_latency_ratio": 1.5
+}

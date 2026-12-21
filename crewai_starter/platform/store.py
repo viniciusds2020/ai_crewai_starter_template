@@ -189,7 +189,7 @@ def claim(daily_limit):
             return None
         conn.execute("UPDATE jobs SET status='running',started=?,updated=? WHERE id=?",(stamp,stamp,row["id"]))
         _event(conn,row["id"],"running")
-        return dict(row)
+        return {**dict(row),"started":stamp}
 
 
 def finish(id,result:Draft|None,usage:Usage,error=None):
