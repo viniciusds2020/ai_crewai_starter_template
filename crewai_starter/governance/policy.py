@@ -23,7 +23,7 @@ CAPABILITIES={
     "analyst":{"catalog","data_query","automation"},
     "operator":{"status_global","ingest","automation"},
     "auditor":{"audit","saas_usage"},
-    "tenant_admin":{"saas_usage"},
+    "tenant_admin":{"saas_usage","identity_admin"},
     "integrator":{"integration_request"},
     "integration_reviewer":{"integration_review"},
 }

@@ -63,3 +63,8 @@ connection fails, inspect the list before resubmitting; mutation types
 without server idempotency (jobs, one-shot schedules, direct automation)
 can duplicate if resubmitted. Mission/process/integration event IDs may be
 reused to recover an existing request per server rules.
+
+V4.4 optionally adds corporate SSO, a tenant member directory and browser
+session revocation. The key-based path described above remains available;
+SSO uses an HttpOnly session cookie instead of a browser-held principal key.
+See [identity setup](identity.md).

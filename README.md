@@ -1992,3 +1992,14 @@ The server remains the sole authorization and quota boundary. No browser
 storage, third-party scripts, CDN, public registration, billing or payment
 processing. Enable only with enforced governance and SaaS mode; serve via HTTPS.
 See [portal setup and limitations](docs/portal.md).
+
+## V4.4 — Identity Management, Corporate SSO & Controlled Onboarding
+
+Optional corporate login using OpenID Connect Authorization Code + S256 PKCE,
+operator-pinned RS256 signing keys, exact issuer/audience/subject verification,
+and server-revocable Secure/HttpOnly sessions. Existing CrewAI agents, governed
+roles, worker credentials and tenant quotas remain the authorization boundary.
+The portal adds a tenant-scoped member directory and SSO session revocation,
+while operator CLI supports controlled identity onboarding. No self-service
+registration or billing. Default off; configure and validate with HTTPS and a
+real identity provider before production. See [identity setup](docs/identity.md).

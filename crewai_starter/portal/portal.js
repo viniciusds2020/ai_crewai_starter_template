@@ -2,7 +2,7 @@
 // The browser is a client, never an authorization boundary. Keys live only in RAM.
 const $ = id => document.getElementById(id);
 const view = $("view"), nav = $("nav"), message = $("message");
-let session = null, busy = false, current = "overview";
+let session = null, busy = false, current = "overview", ssoAvailable = false;
 const pages = [
   ["overview", "Visão geral", null, "◫"],
   ["missions", "Equipe e missões", "automation", "◎"],
@@ -12,6 +12,7 @@ const pages = [
   ["integrations", "Integrações", "integration_request|integration_review", "⇄"],
   ["usage", "Plano e consumo", "saas_usage", "▥"],
   ["audit", "Auditoria", "audit", "◇"],
+  ["members", "Usuários e acessos", "identity_admin", "⊞"],
 ];
 const labels = {pending_approval:"Aguardando aprovação",pending_review:"Aguardando revisão",queued:"Na fila",
   running:"Em execução",review:"Em revisão",awaiting_review:"Em revisão",waiting_approval:"Aguardando aprovação",
@@ -25,7 +26,7 @@ const templates = {knowledge_briefing:"Briefing de conhecimento",legal_research:
   workforce_projects:"Projetos",workforce_marketing:"Marketing",workforce_quality:"Qualidade"};
 const num = x => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR");
 const money = (x,currency) => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR",{style:"currency",currency,maximumFractionDigits:6});
-const allowed = cap => !!session && (!cap || cap.split("|").some(c => session.identity.capabilities.includes(c)));
+const allowed = cap => !!session && (!cap || cap.split("|").some(c => session.identity.capabilities.includes(c) && (c!=="identity_admin"||ssoAvailable)));
 const uuid = () => Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,"0")).join("");
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
@@ -69,12 +70,12 @@ function disconnect(reason="") {
 }
 async function api(path,data,ctx=session) {
   if(!ctx || ctx!==session) throw new Error("Sessão encerrada.");
-  const options={method:data===undefined?"GET":"POST",headers:{"X-API-Key":ctx.key,"Accept":"application/json"},
-    credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:ctx.controller.signal};
+  const options={method:data===undefined?"GET":"POST",headers:{...(ctx.sso?{"X-Portal-Session":"1"}:{"X-API-Key":ctx.key}),"Accept":"application/json"},
+    credentials:ctx.sso?"same-origin":"omit",cache:"no-store",redirect:"error",referrerPolicy:ctx.sso?"same-origin":"no-referrer",signal:ctx.controller.signal};
   if(data!==undefined){options.headers["Content-Type"]="application/json";options.body=JSON.stringify(data);}
   const r=await fetch(path,options);
   if(ctx!==session) throw new Error("Sessão encerrada.");
-  if(r.status===401){disconnect("Chave inválida ou revogada. Acesse novamente.");throw new Error("Sessão encerrada.");}
+  if(r.status===401){disconnect("Acesso inválido, expirado ou revogado. Entre novamente.");throw new Error("Sessão encerrada.");}
   if(!r.ok) throw new Error(({403:"Sem permissão para esta operação.",404:"Registro ou recurso indisponível.",409:"Estado alterado ou limite atingido. Atualize e confira.",422:"Dados inválidos. Confira os campos.",429:"Limite de uso atingido.",503:"Recurso ou configuração indisponível."})[r.status]||"Não foi possível concluir a operação.");
   const value=await r.json();if(ctx!==session)throw new Error("Sessão encerrada.");return value;
 }
@@ -201,6 +202,18 @@ const views={
       panel("Orçamento diário LLMOps",ops?el("div","grid metrics",metric("Limite diário",money(ops.tenant_daily_budget_micro_usd/1e6,"USD")),metric("Custo observado",money(ops.known_micro_usd/1e6,"USD")),metric("Saldo conhecido",money(ops.tenant_known_remaining_micro_usd==null?null:ops.tenant_known_remaining_micro_usd/1e6,"USD"),ops.estimate_complete?"Estimativa observada":"Estimativa incompleta")):notice("Perfil de custo LLMOps não disponível.")),
       panel("Governança de consumo",details(r))));
   },
+  async members(){
+    const data=await api("/v1/identity/members");
+    show(el("div","section",heading("Usuários e acessos","Consulte os acessos da sua empresa e encerre sessões SSO. O cadastro e as permissões são definidos pelo operador."),
+      panel("Membros",data.members.map(m=>el("div","task",el("div","",el("strong","",m.principal),
+        el("small","muted",m.roles.join(", ")),el("small","muted",m.sso_enrolled?"SSO cadastrado":"Chave de acesso")),
+        el("span","pill",num(m.active_sessions)+" sessões"),
+        m.active_sessions?button("Revogar sessões",async()=>{if(confirm("Encerrar todas as sessões SSO deste usuário?")){
+          await api("/v1/identity/revoke",{principal:m.principal});
+          if(session.sso&&session.identity.principal===m.principal){disconnect("Sua sessão foi revogada.");return;}
+          await render("members");
+        }},"danger"):null)))));
+  },
   async audit(){show(el("div","section",heading("Auditoria","Resumo permitido pela política de governança."),panel("Eventos",details(await api("/v1/governance/audit")))));},
 };
 function automationFields(){
@@ -258,10 +271,8 @@ async function integrationReview(request_id){
     }
   },decision==="approve"?"primary":"danger")));
 }
-$("login-form").addEventListener("submit",async e=>{
-  e.preventDefault();if(session||!$("login-form").reportValidity())return;
-  const ctx={key:$("access-key").value,controller:new AbortController(),identity:null};
-  session=ctx;$("access-key").value="";$("connect").disabled=true;$("login-error").textContent="";
+async function enter(ctx){
+  session=ctx;$("access-key").value="";$("connect").disabled=true;$("sso-start").disabled=true;$("login-error").textContent="";
   try{
     const response=await api("/v1/portal/session",undefined,ctx);if(session!==ctx)return;
     ctx.identity=response.identity;
@@ -270,7 +281,49 @@ $("login-form").addEventListener("submit",async e=>{
     nav.replaceChildren(...pages.filter(p=>allowed(p[2])).map(p=>{const b=button("",()=>render(p[0]),"nav-btn");b.dataset.page=p[0];b.append(el("span","nav-icon",p[3]),el("span","",p[1]));return b;}));
     $("login").hidden=true;$("workspace").hidden=false;await run(()=>render("overview"));
   }catch(e){if(session===ctx)disconnect(e instanceof TypeError?"Falha de conexão.":e.message);}
+  finally{$("sso-start").disabled=false;}
+}
+$("login-form").addEventListener("submit",async e=>{
+  e.preventDefault();if(session||!$("login-form").reportValidity())return;
+  await enter({key:$("access-key").value,controller:new AbortController(),identity:null,sso:false});
 });
-$("logout").addEventListener("click",()=>disconnect());
+$("sso-start").addEventListener("click",async()=>{
+  if(session||!ssoAvailable)return;
+  $("connect").disabled=true;$("sso-start").disabled=true;$("login-error").textContent="";
+  try{
+    const r=await fetch("/v1/identity/start",{method:"POST",headers:{"X-Portal-Session":"1"},credentials:"same-origin",cache:"no-store",redirect:"error",referrerPolicy:"same-origin"});
+    if(!r.ok)throw Error("Não foi possível iniciar o SSO.");
+    const {authorization_url}=await r.json();
+    const url=new URL(authorization_url);if(url.protocol!=="https:")throw Error("Destino SSO inválido.");
+    window.location.assign(url.href);
+  }catch(e){$("login-error").textContent=e.message;$("connect").disabled=false;$("sso-start").disabled=false;}
+});
+$("logout").addEventListener("click",async()=>{
+  if(!session)return;
+  if(!session.sso){disconnect();return;}
+  const ctx=session;$("logout").disabled=true;
+  try{
+    const r=await fetch("/v1/identity/logout",{method:"POST",headers:{"X-Portal-Session":"1"},credentials:"same-origin",cache:"no-store",redirect:"error",referrerPolicy:"same-origin"});
+    if(!r.ok)throw Error("Não foi possível encerrar a sessão no servidor. Tente novamente.");
+    if(session===ctx)disconnect("Sessão encerrada.");
+  }catch(e){if(session===ctx)message.textContent=e.message;}
+  finally{$("logout").disabled=false;}
+});
 $("refresh").addEventListener("click",()=>run(()=>render(current)));
 window.addEventListener("pagehide",()=>disconnect());
+window.addEventListener("pageshow",e=>{if(e.persisted)window.location.reload();});
+(async()=>{
+  $("connect").disabled=true;
+  try{
+    const r=await fetch("/v1/identity/options",{credentials:"omit",cache:"no-store",redirect:"error"});
+    if(!r.ok)return;
+    ssoAvailable=(await r.json()).sso===true;$("sso-start").hidden=!ssoAvailable;
+    if(new URLSearchParams(location.search).get("auth")==="failed"){$("login-error").textContent="Acesso corporativo não autorizado ou tentativa expirada.";return;}
+    if(ssoAvailable&&!session){
+      // Check the HttpOnly cookie; there is no JS-readable session token.
+      const r=await fetch("/v1/portal/session",{headers:{"X-Portal-Session":"1"},credentials:"same-origin",cache:"no-store",redirect:"error"});
+      if(r.ok&&!session)await enter({key:"",controller:new AbortController(),identity:null,sso:true});
+    }
+  }catch{ /* API-key login remains available. */ }
+  finally{$("connect").disabled=false;}
+})();

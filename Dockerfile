@@ -9,4 +9,4 @@ COPY --chown=starter:starter crewai_starter ./crewai_starter
 COPY --chown=starter:starter main.py .
 USER starter
 EXPOSE 8000
-CMD ["uvicorn", "crewai_starter.api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["uvicorn", "crewai_starter.api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]

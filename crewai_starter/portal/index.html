@@ -17,12 +17,13 @@
   <div class="login-content">
     <form id="login-form" autocomplete="off">
       <h2>Acesse seu espaço</h2>
-      <p class="muted">Use a chave de acesso fornecida pelo administrador da sua empresa.</p>
+      <button id="sso-start" type="button" class="primary wide" hidden>Entrar com identidade corporativa →</button>
+      <p class="muted">Alternativamente, use uma chave de acesso fornecida pelo administrador.</p>
       <label for="access-key">Chave do principal</label>
       <input id="access-key" name="access-key" type="password" required minlength="32" maxlength="512" autocomplete="off" spellcheck="false">
       <button id="connect" type="submit" class="primary wide">Entrar no portal <span aria-hidden="true">→</span></button>
       <p id="login-error" class="notice" role="alert"></p>
-      <p class="fine">A aplicação mantém a chave somente na memória da página. Utilize HTTPS em produção.</p>
+      <p class="fine">A chave é mantida somente na memória. O SSO utiliza uma sessão protegida por HTTPS.</p>
     </form>
   </div>
 </section>
@@ -36,7 +37,7 @@
   <main id="main" tabindex="-1">
     <header class="topbar"><span id="breadcrumb">Workspace</span><div class="top-actions"><button id="refresh" type="button" class="secondary">Atualizar</button></div></header>
     <div class="content"><section id="view" aria-live="polite"></section><p id="message" class="notice" role="status" aria-live="polite"></p></div>
-    <footer>Data-Flow LTDA · Portal SaaS · V4.3</footer>
+    <footer>Data-Flow LTDA · Portal SaaS · V4.4</footer>
   </main>
 </div>
 <noscript>O portal precisa de JavaScript para executar as operações autenticadas.</noscript>
