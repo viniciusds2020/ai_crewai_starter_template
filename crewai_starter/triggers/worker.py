@@ -1,7 +1,6 @@
 """Run a dedicated trigger worker; no LLM or external side effects."""
 import argparse
 import os
-import time
 from contextlib import contextmanager
 from filelock import FileLock, Timeout
 from ..automation.contracts import AutomationRequest
@@ -57,13 +56,9 @@ def main(argv=None):
     try:
         with FileLock(str(store.path())+".worker.lock", timeout=0):
             store.recover()
-            while True:
-                processed = run_once()
-                if args.once:
-                    return 0
-                if not processed:
-                    time.sleep(2)
-    except (store.TriggerError, GovernanceError, Timeout, OSError):
+            from ..ops import run_loop
+            return run_loop("triggers", run_once, args.once)
+    except (store.TriggerError, GovernanceError, Timeout, OSError, ValueError):
         print("Trigger worker unavailable; check storage, policy and exclusive lock.")
         return 2
 

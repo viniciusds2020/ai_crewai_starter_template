@@ -1,7 +1,6 @@
 """Dedicated worker process; no credentials stored in queued records."""
 import argparse
 import os
-import time
 import math
 from contextlib import contextmanager
 from filelock import FileLock,Timeout
@@ -64,7 +63,7 @@ def execute(row,token_limit):
             with job_authorization(row), worker_model_scope():
                 token_limit=effective_token_limit(token_limit)
                 settings=Settings.from_env()
-                if settings.route!=row["route"]:
+                if settings.admission_route!=row["route"]:
                     raise ConfigurationError("Job model route changed.")
                 request=JobRequest.model_validate_json(row["request"])
                 article=generate_article(request.article_request())
@@ -113,13 +112,9 @@ def main(argv=None):
         tokens=_integer("STARTER_JOBS_TOKEN_LIMIT",0,0,10_000_000)
         with FileLock(str(queue)+".worker.lock",timeout=0):
             store.recover()
-            while True:
-                processed=run_once(daily,tokens)
-                if args.once:
-                    return 0
-                if not processed:
-                    time.sleep(2)
-    except (store.JobError,ConfigurationError,Timeout,GovernanceError):
+            from ..ops import run_loop
+            return run_loop("jobs", lambda: run_once(daily,tokens), args.once)
+    except (store.JobError,ConfigurationError,Timeout,GovernanceError,OSError,ValueError):
         print("Worker unavailable; check exclusive lock, queue and settings.")
         return 2
 

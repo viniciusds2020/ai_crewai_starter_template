@@ -2,7 +2,7 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 RUN groupadd --gid 10001 starter && useradd --uid 10001 --gid starter --create-home starter \
-    && mkdir /app/knowledge /app/state /app/data && chown -R starter:starter /app
+    && mkdir /app/knowledge /app/state /app/data && chmod 700 /app/state && chown -R starter:starter /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && pip check
 COPY --chown=starter:starter crewai_starter ./crewai_starter

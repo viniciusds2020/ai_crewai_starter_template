@@ -1,7 +1,6 @@
 """Execute at most one process transition per iteration; agents use the existing worker."""
 import argparse
 import os
-import time
 from contextlib import contextmanager
 from filelock import FileLock, Timeout
 from ..automation.service import run_automation, AutomationError
@@ -99,13 +98,9 @@ def main(argv=None):
     try:
         with FileLock(str(jobs.path())+".process-worker.lock",timeout=0):
             store.recover()
-            while True:
-                processed=run_once()
-                if args.once:
-                    return 0
-                if not processed:
-                    time.sleep(2)
-    except (jobs.JobError,store.ProcessError,GovernanceError,Timeout,OSError):
+            from ..ops import run_loop
+            return run_loop("processes", run_once, args.once)
+    except (jobs.JobError,store.ProcessError,GovernanceError,Timeout,OSError,ValueError):
         print("Process worker unavailable; check storage, governance and exclusive lock.")
         return 2
 

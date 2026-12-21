@@ -1950,3 +1950,16 @@ approval, or regulatory compliance certification.
 ## Português
 
 Template Python modular para sistemas multiagentes com CrewAI. Configure agentes e tarefas por YAML, use Groq como provedor de LLM e exporte artigos em Markdown ou JSON validado por Pydantic. CrewAI Flows coordena o fluxo, mantém estado em memória e controla tentativas limitadas. A v3.0 consolida a plataforma com fila persistente, worker dedicado, templates de workflow, supervisão CrewAI, aprovação explícita, gateway de modelos e console de administração. Preserva as avaliações e quality gates da v2.9. Preserva Agentic RAG, busca e GraphRAG da v2.8. Preserva identidade, RBAC, ACLs, auditoria e isolamento lógico introduzidos na v2.7. Mantém CrewAI, FastAPI e MCP. Os testes automatizados não exigem credenciais reais.
+
+## V4.0 — Production Foundation
+
+The CrewAI-native digital workforce and SaaS entitlements from V3.5 remain
+intact. V4.0 adds private Ollama inference (operator-configured, no paid API
+key required), model/endpoint pinning for queued jobs, generic readiness
+(GET /ready), supervised worker heartbeats and an offline backup/verification
+CLI. Production mode requires enforced SaaS governance; local mode remains
+available for development.
+
+See [Production Foundation](docs/production.md) for VPS/Compose setup, model
+validation, worker monitoring, TLS proxy example and disaster recovery.
+This is a single-host production candidate, not distributed HA or a tested SLA.

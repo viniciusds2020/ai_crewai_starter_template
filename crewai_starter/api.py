@@ -100,6 +100,15 @@ def create_app(api_key: str | None = None) -> FastAPI:
         """Process liveness only; does not check Groq availability."""
         return {"status": "ok", "version": VERSION}
 
+    @app.get("/ready", tags=["health"])
+    def readiness():
+        """Generic readiness; operator details available only via CLI."""
+        from .ops import preflight
+        ready = preflight()["ready"]
+        return JSONResponse(status_code=200 if ready else 503,
+                            content={"status": "ready" if ready else "not_ready"},
+                            headers={"Cache-Control": "no-store"})
+
     @app.post(
         "/v1/articles", response_model=Article, tags=["articles"],
         dependencies=[Depends(require_key)],

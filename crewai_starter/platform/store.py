@@ -96,7 +96,7 @@ def prepare_submission(request: JobRequest):
     """Validate authorization, data screening and model route before DB admission."""
     owner=_owner()
     screen_model(request.topic)
-    return owner, Settings.from_env().route
+    return owner, Settings.from_env().admission_route
 
 
 def insert_prepared(conn, request: JobRequest, owner, route):

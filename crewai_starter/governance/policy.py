@@ -132,6 +132,9 @@ def enabled():
     mode=os.getenv("STARTER_GOVERNANCE_MODE","local").strip()
     if mode not in {"local","enforced"}:
         raise GovernanceError(503,"Invalid governance mode.")
+    production=os.getenv("STARTER_PRODUCTION_MODE","off").strip()
+    if production not in {"off","on"} or (production=="on" and not saas_enabled()):
+        raise GovernanceError(503,"Invalid production governance configuration.")
     if saas_enabled() and mode!="enforced":
         raise GovernanceError(503,"SaaS mode requires enforced governance.")
     return mode=="enforced"
