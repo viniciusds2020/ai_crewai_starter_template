@@ -1,0 +1,23 @@
+{
+  "issuer": "https://identity.example.com/realms/dataflow",
+  "authorization_endpoint": "https://identity.example.com/realms/dataflow/protocol/openid-connect/auth",
+  "token_endpoint": "https://identity.example.com/realms/dataflow/protocol/openid-connect/token",
+  "origin": "https://ai.example.com",
+  "client_id": "dataflow-portal",
+  "session_seconds": 1800,
+  "keys": [
+    {
+      "kty": "RSA",
+      "kid": "REPLACE_WITH_PROVIDER_KEY_ID",
+      "n": "REPLACE_WITH_REAL_RSA_PUBLIC_MODULUS",
+      "e": "AQAB"
+    }
+  ],
+  "bindings": [
+    {
+      "subject": "REPLACE_WITH_VERIFIED_OIDC_SUB",
+      "tenant": "demo_a",
+      "principal": "service"
+    }
+  ]
+}

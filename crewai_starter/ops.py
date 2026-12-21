@@ -148,6 +148,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_PORTAL","off") != "off":
         from .portal import available
         check("portal_config", available)
+    if os.getenv("STARTER_IDENTITY","off")!="off":
+        from .iam.service import preflight as identity_preflight
+        check("identity_config", identity_preflight)
     from .integrations.store import validate_config
     if os.getenv("STARTER_INTEGRATIONS", "off") != "off":
         check("integration_config", validate_config)
@@ -183,6 +186,9 @@ def initialize():
         from .portal import available
         available()
     paths(missing=True)
+    if os.getenv("STARTER_IDENTITY","off")!="off":
+        from .iam.service import preflight as identity_preflight
+        identity_preflight()
     if required_workers():
         heartbeat_dir()
     with workforce.db():
@@ -319,6 +325,14 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init")
     commands.add_parser("preflight")
+    commands.add_parser("identity-validate")
+    onboard=commands.add_parser("identity-onboard")
+    onboard.add_argument("--tenant", required=True)
+    onboard.add_argument("--principal", required=True)
+    onboard.add_argument("--subject", required=True)
+    onboard.add_argument("--offline-confirmed", required=True, action="store_true")
+    qid=commands.add_parser("identity-purge")
+    qid.add_argument("--offline-confirmed", required=True, action="store_true")
     q = commands.add_parser("integration-quarantine")
     q.add_argument("--offline-confirmed", required=True, action="store_true")
     b = commands.add_parser("backup")
@@ -332,7 +346,16 @@ def main(argv=None):
             report = preflight(integrity=True)
             print(json.dumps(report, sort_keys=True))
             return 0 if report["ready"] else 2
-        if args.command == "init":
+        if args.command == "identity-onboard":
+            from .iam.service import onboard
+            onboard(tenant=args.tenant,principal=args.principal,subject=args.subject)
+        elif args.command == "identity-validate":
+            from .iam.service import preflight as identity_preflight
+            identity_preflight()
+        elif args.command == "identity-purge":
+            from .iam.service import purge
+            purge()
+        elif args.command == "init":
             initialize()
         elif args.command == "integration-quarantine":
             from .integrations import store as integrations

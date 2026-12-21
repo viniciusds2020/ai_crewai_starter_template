@@ -33,6 +33,7 @@ from .automation.contracts import AutomationRequest, AutomationResult, HybridReq
 from .automation.service import run_automation, run_hybrid, AutomationError
 from .workforce import store as workforce
 from . import portal
+from .iam import service as iam
 from .integrations import store as integrations
 from .integrations.contracts import Proposal, Ref as IntegrationRef, Decision as IntegrationDecision
 from .workforce.contracts import Catalog, MissionRequest, MissionRef, MissionDecision, MissionStatus, MissionList
@@ -48,6 +49,7 @@ from .triggers.contracts import (ScheduleRequest, ScheduleStatus, ScheduleRef,
 _ACTIONS = {
     "/v1/articles":"generate",
     "/v1/portal/session":"identity",
+    "/v1/identity/members":"identity_admin", "/v1/identity/revoke":"identity_admin",
     **{"/v1/integrations/"+suffix:"integration_request" for suffix in ("catalog","requests","requests/status")},
     **{"/v1/integrations/"+suffix:"integration_review" for suffix in ("review/pending","review/preview","review/decision")},
     **{"/v1/workforce/"+suffix:"automation" for suffix in ("catalog","missions","missions/status","missions/decision")},
@@ -86,8 +88,13 @@ def create_app(api_key: str | None = None) -> FastAPI:
         # copies it to synchronous endpoint workers, then resets it on exit.
         try:
             if enabled():
-                with authorize(provided, _ACTIONS.get(request.url.path, "unknown")):
-                    yield
+                action = _ACTIONS.get(request.url.path, "unknown")
+                if provided is None and request.headers.get("X-Portal-Session") is not None:
+                    with iam.browser_authorize(request, action):
+                        yield
+                else:
+                    with authorize(provided, action):
+                        yield
             else:
                 if len(key) < 32 or key == "your_local_service_key_here":
                     raise HTTPException(503, detail="Service API key is not configured.")
@@ -104,6 +111,10 @@ def create_app(api_key: str | None = None) -> FastAPI:
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+    @app.exception_handler(GovernanceError)
+    async def governance_error(_: Request, exc: GovernanceError):
+        return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_: Request, __: RequestValidationError):
@@ -400,6 +411,44 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.post("/v1/integrations/review/decision", tags=["integrations"], dependencies=[Depends(require_key)])
     def integration_decide(request: IntegrationDecision):
         return integrations.decide(request)
+
+    @app.get("/v1/identity/options", tags=["identity"])
+    def identity_options():
+        try:
+            portal.available()
+            # Only feature availability is public, never mappings or provider config.
+            if iam.active():
+                iam.load()
+            return {"sso": iam.active()}
+        except GovernanceError as exc:
+            raise HTTPException(exc.status, detail=str(exc)) from None
+
+    @app.post("/v1/identity/start", tags=["identity"])
+    def identity_start(request: Request):
+        return iam.begin(request)
+
+    @app.get("/v1/identity/callback", include_in_schema=False)
+    def identity_callback(request: Request):
+        try:
+            return iam.callback(request)
+        except GovernanceError:
+            # No provider query strings, errors, tokens or codes in the UI.
+            from fastapi.responses import RedirectResponse
+            response = RedirectResponse("/portal?auth=failed", status_code=303, headers=portal.HEADERS)
+            iam.delete_cookie(response, iam.STATE)
+            return response
+
+    @app.post("/v1/identity/logout", tags=["identity"])
+    def identity_logout(request: Request):
+        return iam.logout(request)
+
+    @app.get("/v1/identity/members", tags=["identity"], dependencies=[Depends(require_key)])
+    def identity_members():
+        return iam.members()
+
+    @app.post("/v1/identity/revoke", tags=["identity"], dependencies=[Depends(require_key)])
+    def identity_revoke(request: iam.Revoke):
+        return iam.revoke(request)
 
     @app.get("/portal", include_in_schema=False)
     def client_portal():
