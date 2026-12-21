@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data-Flow | Portal de operações</title>
+<link rel="stylesheet" href="/portal/portal.css">
+<script src="/portal/portal.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Ir para o conteúdo</a>
+<section id="login" class="login-shell">
+  <div class="login-brand">
+    <div class="brand"><span class="mark" aria-hidden="true">df</span><span>data<span class="accent">flow</span><small>SPACE</small></span></div>
+    <div class="login-intro"><h1>Portal de operações</h1><p>Gerencie agentes, processos e integrações da sua empresa em um único ambiente.</p></div>
+    <div class="login-foot">Data-Flow LTDA · CrewAI</div>
+  </div>
+  <div class="login-content">
+    <form id="login-form" autocomplete="off">
+      <h2>Acesse seu espaço</h2>
+      <p class="muted">Use a chave de acesso fornecida pelo administrador da sua empresa.</p>
+      <label for="access-key">Chave do principal</label>
+      <input id="access-key" name="access-key" type="password" required minlength="32" maxlength="512" autocomplete="off" spellcheck="false">
+      <button id="connect" type="submit" class="primary wide">Entrar no portal <span aria-hidden="true">→</span></button>
+      <p id="login-error" class="notice" role="alert"></p>
+      <p class="fine">A aplicação mantém a chave somente na memória da página. Utilize HTTPS em produção.</p>
+    </form>
+  </div>
+</section>
+<div id="workspace" class="app" hidden>
+  <aside class="sidebar">
+    <div class="brand"><span class="mark" aria-hidden="true">df</span><span>data<span class="accent">flow</span><small>SPACE</small></span></div>
+    <div class="workspace-id"><span class="avatar" id="tenant-initial">DF</span><div><strong id="tenant-name"></strong><small>Empresa</small></div></div>
+    <nav id="nav" aria-label="Menu do portal"></nav>
+    <div class="sidebar-footer"><span class="avatar small" id="principal-initial">U</span><div><strong id="principal-name"></strong><small id="principal-role"></small></div><button id="logout" class="quiet" type="button" title="Encerrar acesso">Sair</button></div>
+  </aside>
+  <main id="main" tabindex="-1">
+    <header class="topbar"><span id="breadcrumb">Workspace</span><div class="top-actions"><button id="refresh" type="button" class="secondary">Atualizar</button></div></header>
+    <div class="content"><section id="view" aria-live="polite"></section><p id="message" class="notice" role="status" aria-live="polite"></p></div>
+    <footer>Data-Flow LTDA · Portal SaaS · V4.3</footer>
+  </main>
+</div>
+<noscript>O portal precisa de JavaScript para executar as operações autenticadas.</noscript>
+</body>
+</html>

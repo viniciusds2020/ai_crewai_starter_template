@@ -1,0 +1,276 @@
+"use strict";
+// The browser is a client, never an authorization boundary. Keys live only in RAM.
+const $ = id => document.getElementById(id);
+const view = $("view"), nav = $("nav"), message = $("message");
+let session = null, busy = false, current = "overview";
+const pages = [
+  ["overview", "Visão geral", null, "◫"],
+  ["missions", "Equipe e missões", "automation", "◎"],
+  ["jobs", "Fila de agentes", "generate", "≋"],
+  ["automations", "Automações", "automation", "↯"],
+  ["processes", "Processos e agendas", "automation", "▤"],
+  ["integrations", "Integrações", "integration_request|integration_review", "⇄"],
+  ["usage", "Plano e consumo", "saas_usage", "▥"],
+  ["audit", "Auditoria", "audit", "◇"],
+];
+const labels = {pending_approval:"Aguardando aprovação",pending_review:"Aguardando revisão",queued:"Na fila",
+  running:"Em execução",review:"Em revisão",awaiting_review:"Em revisão",waiting_approval:"Aguardando aprovação",
+  waiting_agent:"Aguardando agente",completed:"Concluído",approved:"Aprovado",rejected:"Rejeitado",
+  cancelled:"Cancelado",failed:"Falhou",active:"Ativo",attention_required:"Requer atenção",
+  in_progress:"Em andamento",review_required:"Revisão necessária",ready:"Pronto",blocked:"Bloqueado"};
+const workflows = {document_intake:"Triagem de documentos",invoice_reconciliation:"Conciliação de valores",lead_triage:"Qualificação de leads"};
+const templates = {knowledge_briefing:"Briefing de conhecimento",legal_research:"Pesquisa jurídica",technical_runbook:"Manual técnico",
+  enterprise_analysis:"Análise empresarial",document_summary:"Resumo de documento",workforce_commercial:"Comercial",
+  workforce_finance:"Financeiro",workforce_administration:"Administrativo",workforce_architecture:"Arquitetura",
+  workforce_projects:"Projetos",workforce_marketing:"Marketing",workforce_quality:"Qualidade"};
+const num = x => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR");
+const money = (x,currency) => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR",{style:"currency",currency,maximumFractionDigits:6});
+const allowed = cap => !!session && (!cap || cap.split("|").some(c => session.identity.capabilities.includes(c)));
+const uuid = () => Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,"0")).join("");
+function el(tag, cls, ...children) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  for (const child of children.flat()) if (child !== null && child !== undefined)
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  return node;
+}
+function notice(s) { return el("p","notice",s); }
+function heading(title,description) { return el("div","heading",el("h1","",title),el("p","muted",description)); }
+function panel(title,...children) { return el("section","panel",el("h2","",title),...children); }
+function grid(...children) { return el("div","grid",...children); }
+function details(value) { return el("pre","detail",JSON.stringify(value,null,2)); }
+function pill(s) { return el("span","pill "+(["completed","approved","active","ready"].includes(s)?"good":(["failed","rejected","blocked","cancelled"].includes(s)?"bad":"warning")),labels[s]||s||"—"); }
+function metric(label,value,hint) { return el("div","metric",el("span","muted",label),el("strong","",value),el("small","muted",hint)); }
+function button(label,action,style="secondary") {
+  const b=el("button",style,label); b.type="button"; b.addEventListener("click",()=>run(action)); return b;
+}
+function field(label,control) { return el("label","field",el("span","",label),control); }
+function input(type="text",value="",attrs={}) { const i=el("input",""); i.type=type; i.value=value; Object.assign(i,attrs); return i; }
+function select(options) { const s=el("select",""); for(const [value,label] of Object.entries(options)) { const o=el("option","",label);o.value=value;s.append(o); } return s; }
+function textarea(max=500) { const t=el("textarea",""); t.required=true;t.maxLength=max;t.rows=3;return t; }
+function check(label) { const i=input("checkbox"); return [el("label","inline",i,label),i]; }
+function eventId() { return input("text",uuid(),{required:true,maxLength:64,pattern:"[A-Za-z0-9_-]{1,64}"}); }
+function form(fields,caption,action) {
+  const f=el("form","fields",...fields); const b=el("button","primary",caption);b.type="submit";f.append(b);
+  f.addEventListener("submit",e=>{e.preventDefault(); if(f.reportValidity()) run(action);});return f;
+}
+function listing(items,idKey,caption,open) {
+  if(!items.length) return notice("Nenhum registro disponível neste espaço.");
+  return el("div","rows",items.map(item=>el("div","task",
+    el("div","",el("strong","",caption(item)),el("small","muted",item[idKey])),
+    pill(item.status),button("Detalhes",()=>open(item),"link-btn"))));
+}
+function disconnect(reason="") {
+  if(session) { session.controller.abort();session.key=""; }
+  session=null;busy=false;view.replaceChildren();nav.replaceChildren();message.textContent="";
+  $("tenant-name").textContent="";$("principal-name").textContent="";$("principal-role").textContent="";
+  $("workspace").hidden=true;$("login").hidden=false;$("access-key").value="";
+  $("login-error").textContent=reason;$("connect").disabled=false;$("refresh").disabled=false;view.inert=false;
+}
+async function api(path,data,ctx=session) {
+  if(!ctx || ctx!==session) throw new Error("Sessão encerrada.");
+  const options={method:data===undefined?"GET":"POST",headers:{"X-API-Key":ctx.key,"Accept":"application/json"},
+    credentials:"omit",cache:"no-store",redirect:"error",referrerPolicy:"no-referrer",signal:ctx.controller.signal};
+  if(data!==undefined){options.headers["Content-Type"]="application/json";options.body=JSON.stringify(data);}
+  const r=await fetch(path,options);
+  if(ctx!==session) throw new Error("Sessão encerrada.");
+  if(r.status===401){disconnect("Chave inválida ou revogada. Acesse novamente.");throw new Error("Sessão encerrada.");}
+  if(!r.ok) throw new Error(({403:"Sem permissão para esta operação.",404:"Registro ou recurso indisponível.",409:"Estado alterado ou limite atingido. Atualize e confira.",422:"Dados inválidos. Confira os campos.",429:"Limite de uso atingido.",503:"Recurso ou configuração indisponível."})[r.status]||"Não foi possível concluir a operação.");
+  const value=await r.json();if(ctx!==session)throw new Error("Sessão encerrada.");return value;
+}
+async function run(action) {
+  if(busy||!session)return;
+  const ctx=session;busy=true;view.inert=true;view.setAttribute("aria-busy","true");$("refresh").disabled=true;message.textContent="";
+  try{await action();}catch(e){if(session===ctx)message.textContent=e instanceof TypeError?"Falha de conexão. Confira o estado antes de reenviar.":e.message;}
+  finally{if(session===ctx){busy=false;view.inert=false;view.removeAttribute("aria-busy");$("refresh").disabled=false;}}
+}
+async function optional(path) { const ctx=session;try{return await api(path);}catch(e){if(session!==ctx)throw e;return null;} }
+function show(content) { view.replaceChildren(content); }
+function detail(title,value,back,...buttons) {
+  show(el("div","section",heading(title,"Confira os dados atuais antes de tomar uma decisão."),button("Voltar à lista",()=>render(back)),
+    panel("Detalhes",details(value),el("div","actions",buttons))));
+}
+async function render(id) {
+  const page=pages.find(p=>p[0]===id); if(!page||!allowed(page[2]))return;
+  current=id;$("breadcrumb").textContent=page[1];for(const n of nav.children) n.setAttribute("aria-current",n.dataset.page===id?"page":"false");
+  show(notice("Carregando…")); await views[id]();
+}
+const views={
+  async overview(){
+    const identity=session.identity;
+    const tasks=await Promise.all([
+      allowed("automation")?optional("/v1/workforce/missions"):null,
+      allowed("generate")?optional("/v1/jobs"):null,
+      allowed("automation")?optional("/v1/processes"):null,
+      allowed("saas_usage")?optional("/v1/saas/usage"):null]);
+    if(!session)return;
+    show(el("div","section",heading("Visão geral","Acompanhe a operação do seu espaço."),
+      el("div","hero",el("div","",el("span","pill good","Ambiente autenticado"),el("h2","","Olá, "+identity.principal),
+        el("p","","Gerencie suas atividades com Jarvis e os especialistas CrewAI.")),el("div","hero-art",el("span","","J"))),
+      el("div","grid metrics",
+        allowed("automation")?metric("Missões",tasks[0]?num(tasks[0].missions.length):"—","Registros acessíveis"):null,
+        allowed("generate")?metric("Jobs",tasks[1]?num(tasks[1].jobs.length):"—","Registros acessíveis"):null,
+        allowed("automation")?metric("Processos",tasks[2]?num(tasks[2].length):"—","Registros acessíveis"):null,
+        allowed("saas_usage")?metric("Registros hoje",tasks[3]?num(tasks[3].automation_records_today):"—","Consumo da empresa"):null),
+      panel("Acesso rápido",el("div","grid",pages.slice(1).filter(p=>allowed(p[2])).map(p=>button(p[1],()=>render(p[0])))))));
+  },
+  async missions(){
+    const [catalog,list]=await Promise.all([api("/v1/workforce/catalog"),api("/v1/workforce/missions")]);
+    const title=input("text","",{required:true,maxLength:120}),event=eventId(), taskList=el("div","fields"); const tasks=[];
+    const types=Object.fromEntries(catalog.specialists.flatMap(s=>s.advisory_types.map(t=>[t,templates[t]||s.name])));
+    function addTask(){
+      if(tasks.length>=6)return;
+      const kind=select(allowed("generate")?{advisory:"Trabalho especializado",automation:"Automação determinística"}:{automation:"Automação determinística"});
+      const type=select(types),topic=textarea(), auto=automationFields(), contents=el("div","fields");
+      const row=el("div","panel",field("Tipo de tarefa",kind),contents);
+      function update(){contents.replaceChildren(...(kind.value==="advisory"?[field("Especialidade",type),field("Assunto",topic)]:[auto.node]));}
+      const task={row,read:()=>kind.value==="advisory"?{kind:"advisory",work_type:type.value,topic:topic.value}:{kind:"automation",automation:auto.read()}};
+      const remove=el("button","link-btn","Remover tarefa");remove.type="button";remove.addEventListener("click",()=>{if(tasks.length>1){tasks.splice(tasks.indexOf(task),1);row.remove();}});
+      row.append(remove);kind.addEventListener("change",update);update();tasks.push(task);taskList.append(row);
+    }
+    addTask();const add=el("button","secondary","Adicionar tarefa");add.type="button";add.addEventListener("click",addTask);
+    show(el("div","section",heading("Equipe e missões","Organize tarefas para Jarvis coordenar; nenhuma missão é executada antes da aprovação."),
+      panel("Especialistas",el("div","specialists",catalog.specialists.map(s=>el("div","person",el("span","avatar small",s.name.slice(0,2).toUpperCase()),el("div","",el("strong","",s.name),el("small","muted",s.objective)))))),
+      grid(panel("Nova missão",form([field("Título",title),field("ID do evento (reutilize em caso de falha)",event),taskList,add],"Solicitar missão",async()=>{
+        const result=await api("/v1/workforce/missions",{event_id:event.value,title:title.value,tasks:tasks.map((t,i)=>({id:"task-"+(i+1),...t.read()}))});await missionDetail(result.mission_id);
+      })),panel("Missões",listing(list.missions,"mission_id",m=>m.title,m=>missionDetail(m.mission_id))))));
+  },
+  async jobs(){
+    const list=await api("/v1/jobs"), type=select(templates), topic=textarea();
+    show(el("div","section",heading("Fila de agentes","Solicite trabalhos CrewAI e revise os resultados antes de aprová-los."),
+      grid(panel("Novo trabalho",form([field("Modelo de trabalho",type),field("Assunto",topic)],"Enfileirar trabalho",async()=>{
+        if(!confirm("Enfileirar este trabalho? A execução pode consumir créditos do modelo."))return;
+        const j=await api("/v1/jobs",{template:type.value,topic:topic.value});await jobDetail(j.job_id);
+      })),panel("Trabalhos",listing(list.jobs,"job_id",j=>templates[j.template]||j.template,j=>jobDetail(j.job_id))))));
+  },
+  async automations(){
+    const a=automationFields(),result=el("div","panel",el("h2","","Resultado"),notice("Execute uma automação para ver o resultado."));
+    show(el("div","section",heading("Automações","Execute regras determinísticas sem chamadas ao LLM. Cada formulário processa um registro."),
+      grid(panel("Executar regra",form([a.node],"Executar automação",async()=>{
+        const r=await api("/v1/automations/run",a.read());result.replaceChildren(el("h2","","Resultado"),pill(r.status),
+          el("div","grid metrics",metric("Prontos",num(r.ready)),metric("Revisar",num(r.review)),metric("Bloqueados",num(r.blocked))),details(r));
+      })),result)));
+  },
+  async processes(){
+    const [processes,schedules,runs]=await Promise.all([api("/v1/processes"),api("/v1/triggers/schedules"),api("/v1/triggers/runs")]);
+    const p=automationFields(),s=automationFields(),event=eventId(),time=input("datetime-local","",{required:true});
+    show(el("div","section",heading("Processos e agendas","Crie fluxos de automação com aprovação e agende uma execução."),
+      grid(panel("Novo processo",form([field("ID do evento",event),p.node,notice("Fluxo: automação → aprovação humana → conclusão.")],"Criar processo",async()=>{
+        let r=await api("/v1/processes",{event_id:event.value,steps:[{kind:"automation",id:"intake",automation:p.read(),next:"review"},{kind:"approval",id:"review",next:"end"},{kind:"end",id:"end"}]});await processDetail(r.process_id);
+      })),panel("Nova agenda",form([field("Data e hora local",time),s.node],"Agendar execução única",async()=>{
+        if(!confirm("Agendar esta execução única?"))return;
+        const r=await api("/v1/triggers/schedules",{automation:s.read(),first_run_at:new Date(time.value).toISOString(),max_runs:1});await scheduleDetail(r.schedule_id);
+      }))),panel("Processos",listing(processes,"process_id",p=>p.current_step,p=>processDetail(p.process_id))),
+      panel("Agendas",listing(schedules,"schedule_id",s=>s.next_run_at||"Agenda",s=>scheduleDetail(s.schedule_id))),
+      panel("Execuções",listing(runs,"run_id",r=>r.source,async r=>detail("Execução",await api("/v1/triggers/runs/status",{run_id:r.run_id}),"processes")))));
+  },
+  async integrations(){
+    const root=el("div","section",heading("Integrações","Solicite operações em destinos permitidos; um revisor distinto deve autorizar a execução."));
+    if(allowed("integration_request")){
+      const [c,l]=await Promise.all([optional("/v1/integrations/catalog"),optional("/v1/integrations/requests")]);
+      if(!c||!l)root.append(notice("Integrações indisponíveis neste ambiente."));
+      else{
+        const dest=select(Object.fromEntries(c.destinations.map(d=>[d.alias,d.alias+" · "+d.kind]))),event=eventId(),fields=el("div","fields");
+        let payload, target;
+        function change(){target=c.destinations.find(d=>d.alias===dest.value);fields.replaceChildren();if(!target)return;
+          const subject=input("text","",{required:true,maxLength:120}),body=textarea(2000),due=input("datetime-local","",{required:true}),state=select({draft:"Rascunho",sent:"Enviado",sale:"Venda",cancel:"Cancelado"});
+          fields.append(details(target));
+          if(target.kind==="odoo_order_count"){fields.append(field("Estado",state));payload=()=>({kind:target.kind,state:state.value});}
+          else{if(target.kind!=="teams_message")fields.append(field("Assunto",subject));fields.append(field("Mensagem",body));if(target.kind==="hubspot_task")fields.append(field("Prazo local",due));
+            payload=()=>({kind:target.kind,body:body.value,...(target.kind==="teams_message"?{}:{subject:subject.value}),...(target.kind==="hubspot_task"?{due_at:new Date(due.value).toISOString()}:{})});}
+        }
+        dest.addEventListener("change",change);change();
+        root.append(grid(panel("Nova solicitação",c.destinations.length?form([field("Destino autorizado",dest),field("ID do evento",event),fields],"Enviar para revisão",async()=>{
+          const r=await api("/v1/integrations/requests",{event_id:event.value,destination:dest.value,payload:payload()});detail("Solicitação enviada",r,"integrations");
+        }):notice("Nenhum destino autorizado.")),panel("Minhas solicitações",listing(l.requests,"request_id",r=>r.destination,async r=>detail("Solicitação",await api("/v1/integrations/requests/status",{request_id:r.request_id}),"integrations")))));
+      }
+    }
+    if(allowed("integration_review")){
+      const list=await optional("/v1/integrations/review/pending");root.append(panel("Revisão independente",list?listing(list.requests,"request_id",r=>r.destination,r=>integrationReview(r.request_id)):notice("Revisão indisponível.")));
+    }
+    show(root);
+  },
+  async usage(){
+    const r=await api("/v1/saas/usage"),p=r.plan,ops=await optional("/v1/llmops/usage");
+    show(el("div","section",heading("Plano e consumo","Contadores do tenant. Os períodos de medição usam UTC."),
+      panel("Plano "+p.code,el("div","grid metrics",metric("Mensalidade",money(p.monthly_fee_brl_cents==null?null:p.monthly_fee_brl_cents/100,"BRL"),"Valor configurado, não uma fatura"),
+      metric("Jobs iniciados",num(r.jobs_started_today)+" / "+num(p.jobs_per_day),"Hoje"),metric("Registros",num(r.automation_records_today)+" / "+num(p.automation_records_per_day),"Hoje"),
+      metric("Jobs ativos",num(r.active_jobs)+" / "+num(p.max_active_jobs)),metric("Processos ativos",num(r.active_processes)+" / "+num(p.max_active_processes)),metric("Agendas ativas",num(r.active_schedules)+" / "+num(p.max_active_schedules)))),
+      panel("Consumo mensal · "+r.month_utc,el("div","grid metrics",metric("Tokens observados",num(r.observed_tokens_this_month)),metric("Custo conhecido",money(r.estimated_known_cost_usd,"USD"),"Estimativa parcial"),
+      metric("Jobs sem tokens completos",num(r.jobs_with_unknown_tokens))),notice("O custo conhecido pode ser parcial. Ausência de estimativa não significa custo zero.")),
+      panel("Orçamento diário LLMOps",ops?el("div","grid metrics",metric("Limite diário",money(ops.tenant_daily_budget_micro_usd/1e6,"USD")),metric("Custo observado",money(ops.known_micro_usd/1e6,"USD")),metric("Saldo conhecido",money(ops.tenant_known_remaining_micro_usd==null?null:ops.tenant_known_remaining_micro_usd/1e6,"USD"),ops.estimate_complete?"Estimativa observada":"Estimativa incompleta")):notice("Perfil de custo LLMOps não disponível.")),
+      panel("Governança de consumo",details(r))));
+  },
+  async audit(){show(el("div","section",heading("Auditoria","Resumo permitido pela política de governança."),panel("Eventos",details(await api("/v1/governance/audit")))));},
+};
+function automationFields(){
+  const flow=select(workflows),id=input("text","",{required:true,maxLength:64,pattern:"[A-Za-z0-9_-]{1,64}"}),dynamic=el("div","fields");
+  let record,extra=()=>({});
+  function update(){
+    dynamic.replaceChildren();extra=()=>({});
+    if(flow.value==="document_intake"){
+      const cat=select({legal:"Jurídico",technical:"Técnico",invoice:"Nota/fatura",other:"Outro",unknown:"Desconhecido"}),[c,i]=check("Metadados completos");
+      dynamic.append(field("Categoria",cat),c);record=()=>({category:cat.value,metadata_complete:i.checked});
+    }else if(flow.value==="invoice_reconciliation"){
+      const amount=()=>input("number","0",{required:true,min:0,max:1000000000000,step:1}),expected=amount(),received=amount(),tol=amount();
+      dynamic.append(field("Valor esperado (centavos)",expected),field("Valor recebido (centavos)",received),field("Tolerância (centavos)",tol));
+      record=()=>({expected_cents:Number(expected.value),received_cents:Number(received.value)});extra=()=>({tolerance_cents:Number(tol.value)});
+    }else{
+      const [c,consent]=check("Consentimento de contato"),[q,qualified]=check("Lead qualificado");dynamic.append(c,q);
+      record=()=>({consent_to_contact:consent.checked,qualified:qualified.checked});
+    }
+  }
+  flow.addEventListener("change",update);update();
+  return {node:el("div","fields",field("Regra",flow),field("Identificador do registro",id),dynamic),
+    read:()=>({batch:{workflow:flow.value,records:[{record_id:id.value,...record()}],...extra()}})};
+}
+async function missionDetail(mission_id){
+  const r=await api("/v1/workforce/missions/status",{mission_id});const actions=[];
+  if(r.status==="pending_approval")for(const [decision,label] of [["approve","Aprovar missão"],["reject","Rejeitar missão"]])
+    actions.push(button(label,async()=>{if(confirm(label+"? A aprovação poderá enfileirar trabalhos com custo de modelo.")){await api("/v1/workforce/missions/decision",{mission_id,decision});await missionDetail(mission_id);}},decision==="approve"?"primary":"danger"));
+  detail(r.title,r,"missions",...actions);
+}
+async function jobDetail(job_id){
+  const r=await api("/v1/jobs/status",{job_id});const actions=[];
+  let content={...r};
+  if(["review","approved"].includes(r.status))content.output=await api(r.status==="review"?"/v1/jobs/preview":"/v1/jobs/result",{job_id});
+  if(r.status==="review")for(const [decision,label] of [["approve","Aprovar resultado"],["reject","Rejeitar resultado"]])
+    actions.push(button(label,async()=>{if(confirm(label+"?")){await api("/v1/jobs/decision",{job_id,decision});await jobDetail(job_id);}},decision==="approve"?"primary":"danger"));
+  if(r.status==="queued")actions.push(button("Cancelar trabalho",async()=>{if(confirm("Cancelar trabalho?")){await api("/v1/jobs/cancel",{job_id});await jobDetail(job_id);}},"danger"));
+  detail(templates[r.template]||"Trabalho",content,"jobs",...actions);
+}
+async function processDetail(process_id){
+  const r=await api("/v1/processes/status",{process_id}),actions=[];
+  if(r.status==="waiting_approval")for(const [decision,label] of [["approve","Aprovar etapa"],["reject","Rejeitar etapa"]])
+    actions.push(button(label,async()=>{if(confirm(label+"?")){await api("/v1/processes/decision",{process_id,step_id:r.current_step,decision});await processDetail(process_id);}},decision==="approve"?"primary":"danger"));
+  if(["queued","waiting_approval"].includes(r.status))actions.push(button("Cancelar processo",async()=>{if(confirm("Cancelar processo?")){await api("/v1/processes/cancel",{process_id});await processDetail(process_id);}},"danger"));
+  detail("Processo",r,"processes",...actions);
+}
+async function scheduleDetail(schedule_id){
+  const r=await api("/v1/triggers/schedules/status",{schedule_id});
+  detail("Agenda",r,"processes",r.status==="active"?button("Cancelar agenda",async()=>{if(confirm("Cancelar agenda?")){await api("/v1/triggers/schedules/cancel",{schedule_id});await scheduleDetail(schedule_id);}},"danger"):null);
+}
+async function integrationReview(request_id){
+  const r=await api("/v1/integrations/review/preview",{request_id});
+  detail("Revisar proposta e destino",r,"integrations",...["approve","reject"].map(decision=>button(decision==="approve"?"Autorizar operação externa":"Rejeitar proposta",async()=>{
+    if(confirm(decision==="approve"?"Autorizar exatamente a proposta e o destino exibidos? A operação poderá afetar um serviço externo.":"Rejeitar esta proposta?")){
+      const result=await api("/v1/integrations/review/decision",{request_id,decision,review_digest:r.review_digest});detail("Decisão registrada",result,"integrations");
+    }
+  },decision==="approve"?"primary":"danger")));
+}
+$("login-form").addEventListener("submit",async e=>{
+  e.preventDefault();if(session||!$("login-form").reportValidity())return;
+  const ctx={key:$("access-key").value,controller:new AbortController(),identity:null};
+  session=ctx;$("access-key").value="";$("connect").disabled=true;$("login-error").textContent="";
+  try{
+    const response=await api("/v1/portal/session",undefined,ctx);if(session!==ctx)return;
+    ctx.identity=response.identity;
+    $("tenant-name").textContent=ctx.identity.tenant;$("tenant-initial").textContent=ctx.identity.tenant.slice(0,2).toUpperCase();
+    $("principal-name").textContent=ctx.identity.principal;$("principal-initial").textContent=ctx.identity.principal.slice(0,1).toUpperCase();$("principal-role").textContent=ctx.identity.roles.join(", ");
+    nav.replaceChildren(...pages.filter(p=>allowed(p[2])).map(p=>{const b=button("",()=>render(p[0]),"nav-btn");b.dataset.page=p[0];b.append(el("span","nav-icon",p[3]),el("span","",p[1]));return b;}));
+    $("login").hidden=true;$("workspace").hidden=false;await run(()=>render("overview"));
+  }catch(e){if(session===ctx)disconnect(e instanceof TypeError?"Falha de conexão.":e.message);}
+});
+$("logout").addEventListener("click",()=>disconnect());
+$("refresh").addEventListener("click",()=>run(()=>render(current)));
+window.addEventListener("pagehide",()=>disconnect());

@@ -32,6 +32,7 @@ from .platform.contracts import JobRequest, JobRef, Decision, JobStatus, JobList
 from .automation.contracts import AutomationRequest, AutomationResult, HybridRequest, HybridResult
 from .automation.service import run_automation, run_hybrid, AutomationError
 from .workforce import store as workforce
+from . import portal
 from .integrations import store as integrations
 from .integrations.contracts import Proposal, Ref as IntegrationRef, Decision as IntegrationDecision
 from .workforce.contracts import Catalog, MissionRequest, MissionRef, MissionDecision, MissionStatus, MissionList
@@ -46,6 +47,7 @@ from .triggers.contracts import (ScheduleRequest, ScheduleStatus, ScheduleRef,
 
 _ACTIONS = {
     "/v1/articles":"generate",
+    "/v1/portal/session":"identity",
     **{"/v1/integrations/"+suffix:"integration_request" for suffix in ("catalog","requests","requests/status")},
     **{"/v1/integrations/"+suffix:"integration_review" for suffix in ("review/pending","review/preview","review/decision")},
     **{"/v1/workforce/"+suffix:"automation" for suffix in ("catalog","missions","missions/status","missions/decision")},
@@ -94,6 +96,14 @@ def create_app(api_key: str | None = None) -> FastAPI:
                 yield
         except GovernanceError as exc:
             raise HTTPException(exc.status, detail=str(exc)) from None
+
+    @app.middleware("http")
+    async def private_api_cache(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/v1/"):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_: Request, __: RequestValidationError):
@@ -367,6 +377,10 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def integration_catalog():
         return integrations.catalog()
 
+    @app.get("/v1/integrations/requests", tags=["integrations"], dependencies=[Depends(require_key)])
+    def integration_list():
+        return integrations.list_requests()
+
     @app.post("/v1/integrations/requests", tags=["integrations"], dependencies=[Depends(require_key)], status_code=202)
     def integration_submit(request: Proposal):
         return integrations.submit(request)
@@ -386,6 +400,26 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.post("/v1/integrations/review/decision", tags=["integrations"], dependencies=[Depends(require_key)])
     def integration_decide(request: IntegrationDecision):
         return integrations.decide(request)
+
+    @app.get("/portal", include_in_schema=False)
+    def client_portal():
+        try:
+            return portal.asset("index.html")
+        except GovernanceError as exc:
+            raise HTTPException(exc.status,detail=str(exc)) from None
+
+    @app.get("/portal/{asset_name}", include_in_schema=False)
+    def client_portal_asset(asset_name: str):
+        try:
+            if asset_name not in {"portal.css","portal.js"}:
+                raise HTTPException(404,detail="Asset unavailable.")
+            return portal.asset(asset_name)
+        except GovernanceError as exc:
+            raise HTTPException(exc.status,detail=str(exc)) from None
+
+    @app.get("/v1/portal/session",tags=["portal"],dependencies=[Depends(require_key)])
+    def portal_session():
+        return portal.session()
 
     @app.get("/workforce", response_class=HTMLResponse, include_in_schema=False)
     def workforce_console():
