@@ -1,0 +1,39 @@
+"""Opt-in SaaS single-origin client portal; APIs remain the authorization boundary."""
+from pathlib import Path
+import os
+from fastapi import HTTPException
+from fastapi.responses import Response
+from ..governance.policy import enabled, saas_enabled, identity
+
+ROOT = Path(__file__).parent
+HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+}
+ASSETS = {"index.html": "text/html", "portal.css": "text/css", "portal.js": "text/javascript"}
+
+
+def available():
+    if os.getenv("STARTER_PORTAL", "off") != "on":
+        raise HTTPException(404, detail="Portal disabled.")
+    if not enabled() or not saas_enabled():
+        raise HTTPException(503, detail="Portal requires enforced SaaS governance.")
+
+
+def asset(name):
+    available()
+    if name not in ASSETS:
+        raise HTTPException(404, detail="Asset unavailable.")
+    return Response((ROOT / name).read_bytes(), media_type=ASSETS[name], headers=HEADERS)
+
+
+def session():
+    available()
+    info = identity()
+    if info["mode"] != "enforced":
+        raise HTTPException(403, detail="Portal identity unavailable.")
+    return {"identity": info, "mode": "saas"}

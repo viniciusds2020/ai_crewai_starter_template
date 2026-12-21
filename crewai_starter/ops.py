@@ -145,6 +145,9 @@ def preflight(*, integrity=False):
 
     check("governance", production)
     check("model_config", lambda: Settings.from_env().admission_route)
+    if os.getenv("STARTER_PORTAL","off") != "off":
+        from .portal import available
+        check("portal_config", available)
     from .integrations.store import validate_config
     if os.getenv("STARTER_INTEGRATIONS", "off") != "off":
         check("integration_config", validate_config)
@@ -176,6 +179,9 @@ def initialize():
     from .governance.audit import _db
     production()
     Settings.from_env().admission_route
+    if os.getenv("STARTER_PORTAL","off") != "off":
+        from .portal import available
+        available()
     paths(missing=True)
     if required_workers():
         heartbeat_dir()

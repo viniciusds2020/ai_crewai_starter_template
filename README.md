@@ -1981,3 +1981,14 @@ recorded model comparisons extend the existing citation and quality gates;
 curated, explicitly approved training data can be exported as group-split
 chat JSONL with checksums. See [LLMOps](docs/llmops.md) for details and limits.
 No live training or automatic model promotion is performed.
+
+## V4.3 — Data-Flow SaaS Client Portal
+
+An opt-in, same-origin responsive Portuguese portal at `/portal` turns the
+existing CrewAI APIs into a client workspace: Jarvis missions, agent job
+review and release, deterministic automation, guided processes and schedules,
+integration proposals and independent reviews, tenant usage, and audit.
+The server remains the sole authorization and quota boundary. No browser
+storage, third-party scripts, CDN, public registration, billing or payment
+processing. Enable only with enforced governance and SaaS mode; serve via HTTPS.
+See [portal setup and limitations](docs/portal.md).

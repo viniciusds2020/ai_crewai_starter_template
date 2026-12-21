@@ -161,6 +161,15 @@ def status(id_):
         return summary(owned(conn, a, id_))
 
 
+def list_requests():
+    a = access("integration_request")
+    aliases = {d.alias for d in a.tenant.integrations if a.principal.id in d.requesters}
+    with db() as conn:
+        rows = conn.execute("SELECT * FROM integration_requests WHERE tenant=? AND principal=? AND revision=? ORDER BY created DESC,id DESC",
+                            (a.tenant.id,a.principal.id,a.revision))
+        return {"requests":[summary(row) for row in rows if row["alias"] in aliases][:100]}
+
+
 def pending():
     a = access("integration_review")
     aliases = {d.alias for d in a.tenant.integrations if a.principal.id in d.reviewers}
