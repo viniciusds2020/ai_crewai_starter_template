@@ -41,7 +41,10 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                         initialized = await session.initialize()
                         self.assertEqual(initialized.serverInfo.name, "crewai-starter")
                         listed = await session.list_tools()
-                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session", "get_enterprise_status", "query_knowledge_graph", "get_multimodal_status", "query_knowledge", "get_governance_identity", "get_governance_audit", "get_data_catalog", "query_structured_data", "run_automation", "submit_job", "get_job_status", "list_jobs", "get_job_result"])
+                        self.assertEqual([tool.name for tool in listed.tools], ["generate_article", "create_memory_session", "forget_memory_session", "get_enterprise_status", "query_knowledge_graph", "get_multimodal_status", "query_knowledge", "get_governance_identity", "get_governance_audit", "get_data_catalog", "query_structured_data", "run_automation", "submit_job", "get_job_status", "list_jobs", "get_job_result", "get_workforce_catalog", "plan_mission", "get_mission_status", "list_missions"])
+                        workforce = await session.call_tool("get_workforce_catalog", {})
+                        self.assertFalse(workforce.isError)
+                        self.assertEqual(len(workforce.structuredContent["specialists"]),7)
                         automation = await session.call_tool("run_automation", {
                             "batch":{"workflow":"lead_triage","records":[
                                 {"record_id":"lead-1","qualified":True,"consent_to_contact":False}]}})

@@ -1,0 +1,8 @@
+{
+  "event_id":"architecture-demo-001",
+  "title":"Data-Flow architecture and quality review (synthetic)",
+  "tasks":[
+    {"kind":"advisory","id":"architecture","work_type":"architecture_proposal","topic":"Draft an architecture proposal for an internal automation platform using the authorized knowledge corpus."},
+    {"kind":"advisory","id":"quality","work_type":"quality_review","topic":"Identify quality gates and risks for automation delivery using the authorized knowledge corpus."}
+  ]
+}

@@ -3,8 +3,11 @@ from typing import Literal, Annotated
 from pydantic import BaseModel, ConfigDict, Field
 from ..schemas import Article
 from ..service import ArticleRequest
+from ..workforce.catalog import SPECIALISTS
 
-Template = Literal["knowledge_briefing","legal_research","technical_runbook","enterprise_analysis","document_summary"]
+Template = Literal["knowledge_briefing","legal_research","technical_runbook","enterprise_analysis","document_summary",
+                   "workforce_commercial","workforce_finance","workforce_administration",
+                   "workforce_architecture","workforce_projects","workforce_marketing","workforce_quality"]
 Status = Literal["queued","running","review","approved","rejected","cancelled","failed"]
 TEMPLATES = {
     "knowledge_briefing": (None,"agentic"),
@@ -12,6 +15,7 @@ TEMPLATES = {
     "technical_runbook": ("technical","search"),
     "enterprise_analysis": ("enterprise","graph"),
     "document_summary": ("long_document","summary"),
+    **{f"workforce_{role}": (None,"search") for role in SPECIALISTS},
 }
 
 
@@ -26,7 +30,8 @@ class JobRequest(Contract):
     def article_request(self):
         profile,strategy=TEMPLATES[self.template]
         return ArticleRequest(topic=self.topic,use_knowledge=True,require_sources=True,
-                              knowledge_profile=profile,knowledge_strategy=strategy,max_attempts=2)
+                              knowledge_profile=profile,knowledge_strategy=strategy,max_attempts=2,
+                              specialty=self.template.removeprefix("workforce_") if self.template.startswith("workforce_") else None)
 
 
 class JobRef(Contract):

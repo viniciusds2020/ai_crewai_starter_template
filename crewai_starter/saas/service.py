@@ -33,6 +33,10 @@ def usage():
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='processes'").fetchone():
             retained_processes=scalar("SELECT count(*) FROM processes WHERE tenant=?")
             processes=scalar("SELECT count(*) FROM processes WHERE tenant=? AND status IN ('queued','running','waiting_approval','waiting_agent')")
+        pending_missions=retained_missions=0
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workforce_missions'").fetchone():
+            pending_missions=scalar("SELECT count(*) FROM workforce_missions WHERE tenant=? AND status='pending_approval'")
+            retained_missions=scalar("SELECT count(*) FROM workforce_missions WHERE tenant=?")
         daily=conn.execute("SELECT runs,records FROM saas_automation_daily WHERE tenant=? AND day=?",(tenant,day)).fetchone()
         monthly=conn.execute("SELECT coalesce(sum(runs),0),coalesce(sum(records),0) FROM saas_automation_daily WHERE tenant=? AND day>=?",(tenant,start)).fetchone()
         total=known=unknown=cost_jobs=0
@@ -56,6 +60,7 @@ def usage():
         jobs_submitted_today=submitted,jobs_started_today=started,active_jobs=active_jobs,
         active_processes=processes,active_schedules=schedules,trigger_runs_today=trigger_runs,
         retained_jobs=retained_jobs,retained_processes=retained_processes,retained_schedules=retained_schedules,
+        pending_missions=pending_missions,retained_missions=retained_missions,
         retained_trigger_runs=retained_trigger_runs,
         automation_runs_today=daily[0] if daily else 0,automation_records_today=daily[1] if daily else 0,
         automation_runs_this_month=monthly[0],automation_records_this_month=monthly[1],

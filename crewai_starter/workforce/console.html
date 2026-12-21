@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis · Data-Flow Workforce</title>
+<style>
+:root{color-scheme:light;--ink:#1a2c36;--muted:#586b75;--line:#d7e1e5;--teal:#087a76}
+*{box-sizing:border-box}body{margin:0;background:#f5f8f9;color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header{background:#16313c;color:white;padding:18px max(20px,calc((100vw - 1140px)/2));display:flex;justify-content:space-between;align-items:center;gap:16px}header a{color:#a9e8dd}h1{font-size:21px;margin:0}header small{color:#a9e8dd}
+main{max-width:1140px;margin:24px auto;padding:0 18px}.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}h2{font-size:17px;margin:0 0 12px}label{display:block;font-weight:600;margin:6px 0}
+input,textarea,button{font:inherit}input,textarea{width:100%;border:1px solid #a4b5bc;border-radius:7px;padding:9px;color:var(--ink)}textarea{font:13px/1.5 monospace;min-height:260px;resize:vertical}button{border:0;background:var(--teal);color:white;padding:9px 15px;border-radius:7px;font-weight:600;cursor:pointer}button.secondary{background:#e6efef;color:#244650}button.danger{background:#aa4148}button:disabled{opacity:.45;cursor:not-allowed}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px}.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.row input{flex:1;min-width:160px}.muted{color:var(--muted);font-size:13px}.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}.role{border:1px solid var(--line);border-radius:8px;padding:10px}.role strong{display:block}.role span{font-size:12px;color:var(--muted)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto;background:#f1f6f6;padding:12px;border-radius:8px}table{width:100%;border-collapse:collapse}th,td{padding:8px;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{font-size:13px;color:var(--muted)}.scroll{overflow:auto}#message{min-height:24px;color:#245b60}#message.error{color:#a23c42}
+@media(max-width:780px){.cols{grid-template-columns:1fr}header{padding:14px 18px}}
+</style></head><body>
+<header><div><h1>Jarvis</h1><small>Data-Flow · Digital Workforce</small></div><a href="/admin">Fila de agentes</a></header>
+<main>
+<section class="panel"><h2>Conexão</h2><label for="key">Chave do serviço ou do principal</label><div class="row"><input id="key" type="password" autocomplete="off"><button id="connect">Conectar</button><button id="clear" class="secondary">Desconectar</button></div><p class="muted">A chave só permanece na memória desta página. Use HTTPS fora do localhost.</p><div id="message" role="status" aria-live="polite"></div></section>
+<section class="panel"><h2>Equipe digital</h2><div id="roles" class="roles"></div></section>
+<div class="cols">
+<section class="panel"><h2>Nova missão</h2><label for="payload">Definição JSON</label><textarea id="payload" spellcheck="false">{
+  "event_id": "demo-001",
+  "title": "Triagem documental",
+  "tasks": [
+    {
+      "kind": "automation",
+      "id": "triagem",
+      "automation": {
+        "batch": {
+          "workflow": "document_intake",
+          "records": [
+            {"record_id": "demo", "category": "technical", "metadata_complete": true}
+          ]
+        }
+      }
+    }
+  ]
+}</textarea><p class="muted">Criar uma missão não executa tarefas. Altere o event_id para uma missão distinta.</p><button id="plan">Preparar missão</button></section>
+<section class="panel"><h2>Revisar missão</h2><p class="muted" id="selected">Selecione uma missão para conferir os dados e a delegação.</p><pre id="detail" hidden></pre><div class="row"><button id="approve" disabled>Aprovar e delegar</button><button id="reject" class="danger" disabled>Rejeitar</button><button id="track" class="secondary" disabled>Atualizar status</button></div><p class="muted">Jobs de agentes ainda exigem aprovação de suas entregas na fila de agentes.</p></section>
+</div>
+<section class="panel"><div class="row" style="justify-content:space-between"><h2>Minhas missões</h2><button id="refresh" class="secondary">Atualizar lista</button></div><div class="scroll"><table><thead><tr><th>Missão</th><th>Status</th><th>Concluídas</th><th>Pendências</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+</main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+let key="",selected=null,busy=false;
+const msg=(text,error=false)=>{el("message").textContent=text;el("message").className=error?"error":""};
+function controls(){for(const id of ["plan","refresh"])el(id).disabled=busy||!key;el("track").disabled=busy||!selected;for(const id of ["approve","reject"])el(id).disabled=busy||selected?.status!=="pending_approval";el("connect").disabled=busy;el("clear").disabled=busy}
+async function request(path,data){const r=await fetch("/v1/workforce/"+path,{method:data===undefined?"GET":"POST",headers:{"X-API-Key":key,"Content-Type":"application/json"},body:data===undefined?undefined:JSON.stringify(data),cache:"no-store"});if(!r.ok){let d;try{d=(await r.json()).detail}catch{}throw Error(typeof d==="string"?d:"Falha na solicitação ("+r.status+")")}return r.json()}
+function select(value){selected=value;el("selected").textContent=value?value.title+" · "+value.status:"Selecione uma missão.";el("detail").textContent=value?JSON.stringify(value,null,2):"";el("detail").hidden=!value;controls()}
+async function load(){const list=await request("missions");const rows=el("rows");rows.replaceChildren();for(const m of list.missions){const row=rows.insertRow();const btn=document.createElement("button");btn.className="secondary";btn.textContent=m.title;btn.onclick=()=>action(async()=>{select(await request("missions/status",{mission_id:m.mission_id}))});row.insertCell().append(btn);for(const value of [m.status,m.completed+"/"+m.task_count,m.attention_required+m.awaiting_review])row.insertCell().textContent=value}}
+async function roles(){const data=await request("catalog");el("roles").replaceChildren();for(const role of data.specialists){const box=document.createElement("div");box.className="role";const title=document.createElement("strong");title.textContent=role.name;const cap=document.createElement("span");cap.textContent=[...role.advisory_types,...role.automation_types].join(" · ");box.append(title,cap);el("roles").append(box)}}
+async function action(fn){if(busy)return;busy=true;controls();try{await fn();msg("Atualizado.")}catch(e){msg(e.message,true)}finally{busy=false;controls()}}
+function clear(){key="";el("key").value="";select(null);el("roles").replaceChildren();el("rows").replaceChildren();controls()}
+el("connect").onclick=()=>action(async()=>{const value=el("key").value;clear();key=value;try{await roles();await load()}catch(e){clear();throw e}});
+el("clear").onclick=()=>{if(!busy){clear();msg("Desconectado.")}};
+el("refresh").onclick=()=>action(load);
+el("plan").onclick=()=>action(async()=>{let data;try{data=JSON.parse(el("payload").value)}catch{throw Error("JSON inválido.")}select(await request("missions",data));await load()});
+el("track").onclick=()=>action(async()=>{select(await request("missions/status",{mission_id:selected.mission_id}));await load()});
+for(const [button,decision] of [["approve","approve"],["reject","reject"]])el(button).onclick=()=>{if(selected?.status==="pending_approval"&&confirm(decision==="approve"?"Aprovar esta missão e enfileirar todas as tarefas? Jobs de IA podem gerar custos.":"Rejeitar esta missão sem executar as tarefas?"))action(async()=>{select(await request("missions/decision",{mission_id:selected.mission_id,decision}));await load()})};
+controls();
+</script></body></html>

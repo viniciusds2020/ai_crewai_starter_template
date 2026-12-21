@@ -56,6 +56,13 @@ def job_admission(conn,tenant):
         check(count(conn,"SELECT count(*) FROM jobs WHERE tenant=? AND status IN ('queued','running','review')",(tenant,)),plan.max_active_jobs)
 
 
+def mission_admission(conn,tenant):
+    plan=plan_for_current()
+    if plan is not None:
+        check(count(conn,"SELECT count(*) FROM workforce_missions WHERE tenant=?",(tenant,)),plan.max_retained_missions)
+        check(count(conn,"SELECT count(*) FROM workforce_missions WHERE tenant=? AND status='pending_approval'",(tenant,)),plan.max_pending_missions)
+
+
 def process_admission(conn,tenant):
     plan=plan_for_current()
     if plan is not None:
