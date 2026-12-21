@@ -31,6 +31,8 @@ from .platform.contracts import JobRequest,JobRef,JobStatus,JobList,Draft
 from .automation.contracts import AutomationRequest, AutomationResult
 from .automation.service import run_automation, AutomationError
 from .workforce import store as workforce
+from .integrations import store as integrations
+from .integrations.contracts import Proposal, Ref as IntegrationRef
 from .workforce.contracts import Catalog, MissionRequest, MissionRef, MissionStatus, MissionList
 
 server = Server(
@@ -95,6 +97,12 @@ async def list_tools() -> list[types.Tool]:
                    outputSchema=JobList.model_json_schema()),
         types.Tool(name="get_job_result", description="Read only a human-approved result; approve in the administrative API/UI.",
                    inputSchema=JobRef.model_json_schema(),outputSchema=Draft.model_json_schema()),
+        types.Tool(name="get_integration_catalog", description="List exact granted destinations; no external calls.",
+                   inputSchema={"type":"object","properties":{},"additionalProperties":False}),
+        types.Tool(name="propose_integration", description="Persist an external action proposal; separate human REST approval required.",
+                   inputSchema=Proposal.model_json_schema()),
+        types.Tool(name="get_integration_status", description="Read owned integration status; no external calls.",
+                   inputSchema=IntegrationRef.model_json_schema()),
         types.Tool(name="get_workforce_catalog", description="List Jarvis specialist roles and capabilities; no model calls.",
                    inputSchema={"type":"object","properties":{},"additionalProperties":False},outputSchema=Catalog.model_json_schema()),
         types.Tool(name="plan_mission", description="Create an idempotent pending Jarvis mission; approval via REST is required to dispatch.",
@@ -113,6 +121,7 @@ def _error(message: str) -> types.CallToolResult:
 
 
 _ACTIONS={
+    **{name:"integration_request" for name in ("get_integration_catalog","propose_integration","get_integration_status")},
     **{name:"automation" for name in ("get_workforce_catalog","plan_mission","get_mission_status","list_missions")},
     "run_automation":"automation", "generate_article":"generate","create_memory_session":"memory","forget_memory_session":"memory",
     "get_enterprise_status":"status_global","get_multimodal_status":"status_global",
@@ -131,6 +140,20 @@ async def call_tool(name: str, arguments: dict):
         return _error(str(exc))
 
 async def _dispatch_tool(name: str, arguments: dict):
+    if name in {"get_integration_catalog", "propose_integration", "get_integration_status"}:
+        try:
+            if name == "propose_integration":
+                return await anyio.to_thread.run_sync(integrations.submit, Proposal.model_validate(arguments))
+            if name == "get_integration_status":
+                return await anyio.to_thread.run_sync(integrations.status, IntegrationRef.model_validate(arguments).request_id)
+            if arguments:
+                return _error("Invalid integration request.")
+            return await anyio.to_thread.run_sync(integrations.catalog)
+        except ValidationError:
+            return _error("Invalid integration request.")
+        except (integrations.IntegrationError, jobs.JobError) as exc:
+            return _error(str(exc))
+
     if name in {"get_workforce_catalog","plan_mission","get_mission_status","list_missions"}:
         try:
             if name=="plan_mission":

@@ -1963,3 +1963,11 @@ available for development.
 See [Production Foundation](docs/production.md) for VPS/Compose setup, model
 validation, worker monitoring, TLS proxy example and disaster recovery.
 This is a single-host production candidate, not distributed HA or a tested SLA.
+
+## V4.1 — Enterprise Integrations
+
+Opt-in native CrewAI Flow integration proposals for Gmail and Outlook drafts,
+approved Teams channel messages, HubSpot tasks and Odoo sales order counts.
+Exact per-tenant destinations, separate reviewer identity, explicit preview
+digest, durable execution and conservative unknown-outcome recovery. REST and
+proposal-only MCP, no automatic outbound retries. See [Enterprise integrations](docs/integrations.md).

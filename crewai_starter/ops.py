@@ -87,6 +87,8 @@ def inspect_db(name, path, *, integrity=False, check_mode=True):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not SCHEMAS[name] <= tables:
             raise ValueError("State schema missing.")
+        if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_INTEGRATIONS") == "on" and "integration_requests" not in tables:
+            raise ValueError("Integration schema missing.")
         if check_mode and name != "audit.sqlite3":
             table = "platform_meta" if name == "jobs.sqlite3" else "trigger_meta"
             if conn.execute(f"SELECT mode FROM {table} WHERE id=1").fetchone() != (mode(),):
@@ -103,6 +105,8 @@ def required_workers():
     values = tuple(x.strip() for x in raw.split(",") if x.strip())
     if len(set(values)) != len(values) or not set(values) <= set(WORKERS):
         raise ValueError("Invalid required workers.")
+    if os.getenv("STARTER_INTEGRATIONS") == "on" and "processes" not in values:
+        raise ValueError("Integrations require process worker readiness.")
     if os.getenv("STARTER_PRODUCTION_MODE") == "on" and set(values) != set(WORKERS):
         raise ValueError("Production requires all workers.")
     return values
@@ -141,6 +145,9 @@ def preflight(*, integrity=False):
 
     check("governance", production)
     check("model_config", Settings.from_env)
+    from .integrations.store import validate_config
+    if os.getenv("STARTER_INTEGRATIONS", "off") != "off":
+        check("integration_config", validate_config)
     try:
         dbs = paths()
     except Exception:
@@ -164,6 +171,7 @@ def initialize():
     """Initialize all stores without submitting work or calling a model."""
     from .settings import Settings
     from .workforce import store as workforce
+    from .integrations import store as integrations
     from .triggers import store as triggers
     from .governance.audit import _db
     production()
@@ -175,6 +183,10 @@ def initialize():
         pass
     with triggers.db():
         pass
+    if integrations.active():
+        integrations.validate_config()
+        with integrations.db():
+            pass
     with closing(_db()) as db, db:
         pass
 
@@ -301,6 +313,8 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init")
     commands.add_parser("preflight")
+    q = commands.add_parser("integration-quarantine")
+    q.add_argument("--offline-confirmed", required=True, action="store_true")
     b = commands.add_parser("backup")
     b.add_argument("--destination", required=True)
     b.add_argument("--offline-confirmed", required=True, action="store_true")
@@ -314,6 +328,11 @@ def main(argv=None):
             return 0 if report["ready"] else 2
         if args.command == "init":
             initialize()
+        elif args.command == "integration-quarantine":
+            from .integrations import store as integrations
+            from .platform import store as jobs
+            with FileLock(str(jobs.path()) + ".process-worker.lock", timeout=0):
+                integrations.quarantine_restored()
         elif args.command == "backup":
             backup(args.destination)
         else:
