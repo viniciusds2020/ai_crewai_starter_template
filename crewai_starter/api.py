@@ -31,6 +31,8 @@ from .platform import store as jobs
 from .platform.contracts import JobRequest, JobRef, Decision, JobStatus, JobList, Draft
 from .automation.contracts import AutomationRequest, AutomationResult, HybridRequest, HybridResult
 from .automation.service import run_automation, run_hybrid, AutomationError
+from .workforce import store as workforce
+from .workforce.contracts import Catalog, MissionRequest, MissionRef, MissionDecision, MissionStatus, MissionList
 from .saas import service as saas
 from .saas.contracts import TenantPlan, UsageReport
 from .processes import store as processes
@@ -42,6 +44,7 @@ from .triggers.contracts import (ScheduleRequest, ScheduleStatus, ScheduleRef,
 
 _ACTIONS = {
     "/v1/articles":"generate",
+    **{"/v1/workforce/"+suffix:"automation" for suffix in ("catalog","missions","missions/status","missions/decision")},
     "/v1/saas/plan":"saas_usage", "/v1/saas/usage":"saas_usage",
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
     **{"/v1/processes"+suffix:"automation" for suffix in ("","/status","/decision","/cancel")},
@@ -297,6 +300,46 @@ def create_app(api_key: str | None = None) -> FastAPI:
              dependencies=[Depends(require_key)])
     def tenant_usage():
         return saas.usage()
+
+    @app.exception_handler(workforce.MissionError)
+    async def mission_error(_: Request, exc: workforce.MissionError):
+        return JSONResponse(status_code=exc.status, content={"detail":str(exc)})
+
+    @app.get("/v1/workforce/catalog", response_model=Catalog, tags=["workforce"],
+             dependencies=[Depends(require_key)])
+    def workforce_catalog():
+        return workforce.catalog()
+
+    @app.post("/v1/workforce/missions", response_model=MissionStatus, status_code=202,
+              tags=["workforce"], dependencies=[Depends(require_key)])
+    def submit_mission(request: MissionRequest):
+        return workforce.submit(request)
+
+    @app.get("/v1/workforce/missions", response_model=MissionList, tags=["workforce"],
+             dependencies=[Depends(require_key)])
+    def list_missions():
+        return workforce.list_missions()
+
+    @app.post("/v1/workforce/missions/status", response_model=MissionStatus,
+              tags=["workforce"], dependencies=[Depends(require_key)])
+    def mission_status(request: MissionRef):
+        return workforce.status(request.mission_id)
+
+    @app.post("/v1/workforce/missions/decision", response_model=MissionStatus,
+              tags=["workforce"], dependencies=[Depends(require_key)])
+    def decide_mission(request: MissionDecision):
+        try:
+            return workforce.decide(request)
+        except GovernanceError:
+            raise
+        except ConfigurationError:
+            raise HTTPException(503,detail="Model gateway not configured.") from None
+
+    @app.get("/workforce", response_class=HTMLResponse, include_in_schema=False)
+    def workforce_console():
+        return HTMLResponse((Path(__file__).parent/"workforce"/"console.html").read_text(encoding="utf-8"),
+                            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
+                                     "Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'","Referrer-Policy":"no-referrer"})
 
     @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
     def admin():

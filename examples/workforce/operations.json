@@ -1,0 +1,9 @@
+{
+  "event_id": "weekly-ops-demo-001",
+  "title": "Data-Flow weekly administrative review (synthetic)",
+  "tasks": [
+    {"kind":"automation","id":"finance","automation":{"batch":{"workflow":"invoice_reconciliation","records":[{"record_id":"invoice-demo","expected_cents":10000,"received_cents":9950}]}}},
+    {"kind":"automation","id":"commercial","automation":{"batch":{"workflow":"lead_triage","records":[{"record_id":"lead-demo","consent_to_contact":true,"qualified":true}]}}},
+    {"kind":"automation","id":"admin","automation":{"batch":{"workflow":"document_intake","records":[{"record_id":"document-demo","category":"technical","metadata_complete":true}]}}}
+  ]
+}

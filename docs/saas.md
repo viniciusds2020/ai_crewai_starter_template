@@ -53,6 +53,7 @@ drain, and provision fresh SaaS state; do not bypass the mode marker.
 | observed_tokens_per_job | Optional observed token threshold, 0 disables tenant threshold |
 | max_active_processes | Queued, running and paused processes |
 | max_active_schedules | Active schedules |
+| max_pending_missions / max_retained_missions | Jarvis pending and retained mission limits (defaults 20 / 100) |
 | max_retained_jobs / processes / schedules / trigger_runs | Per-tenant retained totals including terminal entries (defaults 250 / 100 / 50 / 1000) |
 | trigger_runs_per_day | New webhook, CSV and scheduled run admissions per UTC day |
 | automation_records_per_day | Records reserved across direct, hybrid, trigger and process execution per UTC day |
@@ -107,7 +108,7 @@ curl --fail http://127.0.0.1:8000/v1/saas/usage \
 ```
 
 Usage includes job admissions/starts, active jobs/processes/schedules,
-trigger admissions, retained resource totals, attempted automation runs/records, monthly observed
+trigger admissions, pending/retained Jarvis missions, retained resource totals, attempted automation runs/records, monthly observed
 model tokens, jobs with complete/unknown token measurements, jobs with
 cost estimates and the sum of **known** estimated costs in USD. Unknown
 usage is not assumed to be zero. Cost estimates use operator-supplied

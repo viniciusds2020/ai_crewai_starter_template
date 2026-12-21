@@ -9,6 +9,7 @@ from .knowledge import verified_citations
 from .settings import ConfigurationError, Settings, build_llm
 from .tools import build_tools
 from .observability import observe, record_usage
+from .workforce.catalog import Specialty, definition_for
 
 OUTPUTS = {"text": None, "research_report": ResearchReport, "article": Article}
 
@@ -20,11 +21,16 @@ class InvalidArticleError(RuntimeError):
 def build_crew(
     topic: str, settings: Settings | None = None, *,
     verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
-    private_mode: bool = False,
+    private_mode: bool = False, specialty: Specialty | None = None,
 ):
     if not topic.strip():
         raise ConfigurationError("Topic must not be empty.")
+    if specialty is not None and config_dir!=DEFAULT_CONFIG_DIR:
+        raise ConfigurationError("Specialists use trusted default configuration.")
     definition = load_definition(config_dir)
+    if specialty is not None:
+        definition = definition_for(definition,specialty)
+        private_mode = True
     settings = settings or Settings.from_env()
 
     os.environ.setdefault("OTEL_SDK_DISABLED", "true")
@@ -56,12 +62,13 @@ def build_crew(
 
 def run_article(
     topic: str, *, verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
-    retrieval: RetrievalContext | None = None,
+    retrieval: RetrievalContext | None = None, specialty: Specialty | None = None,
 ) -> Article:
     context = retrieval or RetrievalContext()
     with observe("crew-kickoff", **{"langfuse.observation.type": "chain"}) as metrics:
+        options = {"specialty":specialty} if specialty is not None else {}
         result = build_crew(
-            topic, verbose=verbose, config_dir=config_dir, private_mode=context.restricted,
+            topic, verbose=verbose, config_dir=config_dir, private_mode=context.restricted, **options,
         ).kickoff(inputs={
             "topic": topic.strip(),
             "context_mode": ("local context only; web tools disabled; overview sampling, partial coverage"

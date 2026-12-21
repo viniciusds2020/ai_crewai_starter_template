@@ -1,6 +1,14 @@
-# CrewAI Starter Template — v3.4
+# CrewAI Starter Template — v3.5
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
+
+## v3.5 — Digital Workforce (Jarvis)
+
+Jarvis coordinates typed missions across seven specialist roles, with explicit
+mission approval, atomic delegation into existing CrewAI agent jobs or
+deterministic processes, and persistent owner-scoped status. The actual
+specialist crews retain knowledge citations and human job approval.
+See [workforce guide](docs/workforce.md) and the /workforce console.
 
 ## v3.4 — Multi-Tenant SaaS Platform
 
@@ -1936,6 +1944,7 @@ approval, or regulatory compliance certification.
 - v3.2: opt-in durable schedule and event queue, authenticated JSON/CSV ingestion, replay protection and independent deterministic trigger worker.
 - v3.3: durable forward-only business process graphs, conditional decisions, explicit human approval, atomic handoff to existing agent jobs, owner-scoped history and process worker.
 - v3.4: SaaS-mode trust binding, operator-managed per-tenant plans, quotas across durable jobs/processes/triggers and deterministic records, aggregate usage reporting and model-worker gate.
+- v3.5: Jarvis deterministic mission coordinator, seven specialist CrewAI templates, mission-level approval and transactional delegation, status console, REST/MCP and SaaS mission entitlements.
 - Future: distributed workers, independent approvals, OIDC, row/column policies, identity/ACL replication, graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português

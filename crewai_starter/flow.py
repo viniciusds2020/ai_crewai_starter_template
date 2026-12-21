@@ -14,6 +14,7 @@ from .knowledge import verified_citations
 from .chunking import Strategy
 from .routing import ProfileSelector
 from .settings import ConfigurationError
+from .workforce.catalog import Specialty
 from .observability import observe, traced_flow
 
 # Set privacy defaults before importing the CrewAI runtime.
@@ -31,6 +32,7 @@ class ArticleFlowState(BaseModel):
     topic: str = ""
     config_dir: Path = DEFAULT_CONFIG_DIR
     verbose: bool = False
+    specialty: Specialty | None = None
     max_attempts: int = Field(default=2, ge=1, le=3)
     require_sources: bool = False
     retrieval: RetrievalContext | None = None
@@ -67,6 +69,8 @@ class ArticleFlow(Flow[ArticleFlowState]):
         self.state.failure_code = None
         try:
             kwargs = {"verbose": self.state.verbose, "config_dir": self.state.config_dir}
+            if self.state.specialty is not None:
+                kwargs["specialty"] = self.state.specialty
             if self.state.retrieval is not None:
                 kwargs["retrieval"] = self.state.retrieval
             with observe("crew-attempt", **{"starter.attempt": self.state.attempts, "langfuse.observation.type": "chain"}) as metrics:
@@ -135,6 +139,7 @@ def run_article_flow(
     max_attempts: int = 2, require_sources: bool = False,
     use_knowledge: bool = False, memory_notes: list[MemoryNote] | None = None,
     knowledge_profile: ProfileSelector | None = None, knowledge_strategy: Strategy = "search",
+    specialty: Specialty | None = None,
 ) -> Article:
     """Run a fresh flow; only a successfully validated article may be exported."""
     from .governance.policy import assert_action, screen_model, GovernanceError
@@ -145,6 +150,8 @@ def run_article_flow(
         if not use_knowledge or memory_notes is not None or verbose:
             raise GovernanceError(403, "Governed generation requires knowledge mode, without memory or verbose logging.")
         screen_model(topic)
+    if specialty is not None and (not use_knowledge or not require_sources or memory_notes is not None or config_dir!=DEFAULT_CONFIG_DIR):
+        raise ConfigurationError("Specialist drafts require trusted sourced knowledge without memory.")
     if not use_knowledge and (knowledge_profile is not None or knowledge_strategy != "search"):
         raise ConfigurationError("Knowledge options require use_knowledge.")
     if knowledge_strategy == "agentic" and memory_notes is not None:
@@ -153,7 +160,7 @@ def run_article_flow(
         raise ConfigurationError("Topic must not be empty.")
     try:
         state = ArticleFlowState(
-            topic=topic.strip(), config_dir=config_dir, verbose=verbose,
+            topic=topic.strip(), config_dir=config_dir, verbose=verbose, specialty=specialty,
             max_attempts=max_attempts, require_sources=require_sources,
         )
     except ValidationError:

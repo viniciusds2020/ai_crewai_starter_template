@@ -17,6 +17,8 @@ class Plan(BaseModel):
     max_active_schedules: int = Field(strict=True, ge=0, le=200)
     trigger_runs_per_day: int = Field(strict=True, ge=0, le=5000)
     automation_records_per_day: Count
+    max_pending_missions: int = Field(default=20, strict=True, ge=0, le=500)
+    max_retained_missions: int = Field(default=100, strict=True, ge=0, le=500)
     max_retained_jobs: int = Field(default=250, strict=True, ge=0, le=1000)
     max_retained_processes: int = Field(default=100, strict=True, ge=0, le=500)
     max_retained_schedules: int = Field(default=50, strict=True, ge=0, le=200)
@@ -38,6 +40,8 @@ class UsageReport(BaseModel):
     active_jobs: int
     active_processes: int
     active_schedules: int
+    pending_missions: int
+    retained_missions: int
     retained_jobs: int
     retained_processes: int
     retained_schedules: int

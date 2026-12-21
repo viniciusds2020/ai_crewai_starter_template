@@ -30,6 +30,8 @@ from .platform import store as jobs
 from .platform.contracts import JobRequest,JobRef,JobStatus,JobList,Draft
 from .automation.contracts import AutomationRequest, AutomationResult
 from .automation.service import run_automation, AutomationError
+from .workforce import store as workforce
+from .workforce.contracts import Catalog, MissionRequest, MissionRef, MissionStatus, MissionList
 
 server = Server(
     "crewai-starter", version=VERSION,
@@ -93,6 +95,14 @@ async def list_tools() -> list[types.Tool]:
                    outputSchema=JobList.model_json_schema()),
         types.Tool(name="get_job_result", description="Read only a human-approved result; approve in the administrative API/UI.",
                    inputSchema=JobRef.model_json_schema(),outputSchema=Draft.model_json_schema()),
+        types.Tool(name="get_workforce_catalog", description="List Jarvis specialist roles and capabilities; no model calls.",
+                   inputSchema={"type":"object","properties":{},"additionalProperties":False},outputSchema=Catalog.model_json_schema()),
+        types.Tool(name="plan_mission", description="Create an idempotent pending Jarvis mission; approval via REST is required to dispatch.",
+                   inputSchema=MissionRequest.model_json_schema(),outputSchema=MissionStatus.model_json_schema()),
+        types.Tool(name="get_mission_status", description="Inspect an owned mission and its delegated task statuses.",
+                   inputSchema=MissionRef.model_json_schema(),outputSchema=MissionStatus.model_json_schema()),
+        types.Tool(name="list_missions", description="List owned Jarvis missions.",
+                   inputSchema={"type":"object","properties":{},"additionalProperties":False},outputSchema=MissionList.model_json_schema()),
     ]
 
 
@@ -103,6 +113,7 @@ def _error(message: str) -> types.CallToolResult:
 
 
 _ACTIONS={
+    **{name:"automation" for name in ("get_workforce_catalog","plan_mission","get_mission_status","list_missions")},
     "run_automation":"automation", "generate_article":"generate","create_memory_session":"memory","forget_memory_session":"memory",
     "get_enterprise_status":"status_global","get_multimodal_status":"status_global",
     "query_knowledge_graph":"graph","query_knowledge":"knowledge","get_data_catalog":"catalog",
@@ -120,6 +131,21 @@ async def call_tool(name: str, arguments: dict):
         return _error(str(exc))
 
 async def _dispatch_tool(name: str, arguments: dict):
+    if name in {"get_workforce_catalog","plan_mission","get_mission_status","list_missions"}:
+        try:
+            if name=="plan_mission":
+                result=await anyio.to_thread.run_sync(workforce.submit,MissionRequest.model_validate(arguments))
+            elif name=="get_mission_status":
+                result=await anyio.to_thread.run_sync(workforce.status,MissionRef.model_validate(arguments).mission_id)
+            else:
+                if arguments:
+                    return _error("Invalid workforce request.")
+                result=await anyio.to_thread.run_sync(workforce.catalog if name=="get_workforce_catalog" else workforce.list_missions)
+            return result.model_dump(mode="json")
+        except ValidationError:
+            return _error("Invalid workforce request.")
+        except (workforce.MissionError,jobs.JobError) as exc:
+            return _error(str(exc))
     if name == "run_automation":
         try:
             request = AutomationRequest.model_validate(arguments)

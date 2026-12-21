@@ -215,6 +215,26 @@ def authorize(provided,action):
     finally:
         _context.reset(token)
 
+@contextmanager
+def within_action(action):
+    """Trusted composition of authorized actions; keep the authenticated identity and revision."""
+    access=current()
+    if access is None:
+        yield None
+        return
+    if (action not in access.capabilities or
+        (action=="generate" and not access.tenant.allow_model_processing)):
+        _record(access,action,"denied",access.revision)
+        raise GovernanceError(403,"Operation not permitted.")
+    scoped=Access(access.principal,access.tenant,access.revision,action,access.capabilities)
+    _record(scoped,action,"allowed",access.revision)
+    token=_context.set(scoped)
+    try:
+        yield scoped
+    finally:
+        _context.reset(token)
+
+
 def cli_authorize(action):
     enabled()  # resolve .env before reading credentials
     return authorize(os.getenv("STARTER_GOVERNANCE_CLI_KEY"),action)

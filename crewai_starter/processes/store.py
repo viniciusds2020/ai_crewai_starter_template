@@ -65,7 +65,7 @@ def _update(conn,row,status,step=None,job_id=None,error=None):
                  (status,step or row["step"],job_id,jobs.now(),error,row["id"]))
 
 
-def submit(request):
+def prepare_submission(request):
     scope=owner()
     access=assert_action("automation")
     for step in request.steps:
@@ -73,23 +73,33 @@ def submit(request):
             if access and ("generate" not in access.capabilities or not access.tenant.allow_model_processing):
                 raise GovernanceError(403,"Agent processing not permitted.")
             screen_model(step.job.topic)
-    payload=request.model_dump_json()
-    with db() as conn:
-        row=conn.execute("SELECT * FROM processes WHERE tenant=? AND principal=? AND revision=? AND event_id=?",
-                         (*scope,request.event_id)).fetchone()
-        if row:
-            if row["request"]!=payload:
-                raise ProcessError(409,"Event ID already used with a different process.")
-            return _status(conn,row)
-        if conn.execute("SELECT count(*) FROM processes").fetchone()[0]>=MAX_PROCESSES:
-            raise ProcessError(429,"Process capacity reached.")
-        limits.process_admission(conn,scope[0])
-        id=uuid4().hex
-        stamp=jobs.now()
-        conn.execute("""INSERT INTO processes(id,tenant,principal,revision,event_id,request,status,step,created,updated)
-                      VALUES(?,?,?,?,?,?,'queued',?,?,?)""",(id,*scope,request.event_id,payload,request.steps[0].id,stamp,stamp))
-        return _status(conn,_get(conn,id,scope))
+    return scope
 
+
+def insert_prepared(conn,request,scope):
+    if owner()!=scope:
+        raise GovernanceError(403,"Process authorization changed.")
+    payload=request.model_dump_json()
+    row=conn.execute("SELECT * FROM processes WHERE tenant=? AND principal=? AND revision=? AND event_id=?",
+                     (*scope,request.event_id)).fetchone()
+    if row:
+        if row["request"]!=payload:
+            raise ProcessError(409,"Event ID already used with a different process.")
+        return _status(conn,row)
+    if conn.execute("SELECT count(*) FROM processes").fetchone()[0]>=MAX_PROCESSES:
+        raise ProcessError(429,"Process capacity reached.")
+    limits.process_admission(conn,scope[0])
+    id=uuid4().hex
+    stamp=jobs.now()
+    conn.execute("""INSERT INTO processes(id,tenant,principal,revision,event_id,request,status,step,created,updated)
+                  VALUES(?,?,?,?,?,?,'queued',?,?,?)""",(id,*scope,request.event_id,payload,request.steps[0].id,stamp,stamp))
+    return _status(conn,_get(conn,id,scope))
+
+
+def submit(request):
+    scope=prepare_submission(request)
+    with db() as conn:
+        return insert_prepared(conn,request,scope)
 
 def status(id):
     scope=owner()

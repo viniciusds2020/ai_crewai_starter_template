@@ -11,7 +11,9 @@ from .memory import MemorySessionError, SessionToken, memory_store
 from .chunking import Strategy
 from .routing import ProfileSelector
 
-VERSION = "3.4.0"
+from .workforce.catalog import Specialty
+
+VERSION = "3.5.0"
 ErrorCode = Literal["forbidden", "configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
     "forbidden": "Operation not permitted by governance policy.",
@@ -35,9 +37,12 @@ class ArticleRequest(BaseModel):
     use_knowledge: bool = Field(default=False, strict=True)
     knowledge_profile: ProfileSelector | None = None
     knowledge_strategy: Strategy = "search"
+    specialty: Specialty | None = None
 
     @model_validator(mode="after")
     def profile_requires_knowledge(self):
+        if self.specialty is not None and (not self.use_knowledge or not self.require_sources or self.memory_session is not None):
+            raise ValueError("Specialist drafts require sourced knowledge without memory.")
         if not self.use_knowledge and (self.knowledge_profile is not None or self.knowledge_strategy != "search"):
             raise ValueError("Knowledge options require use_knowledge.")
         if self.knowledge_strategy == "agentic" and self.memory_session is not None:
@@ -65,6 +70,8 @@ def _run_flow(request: ArticleRequest) -> Article:
                 kwargs["knowledge_profile"] = request.knowledge_profile
             if request.knowledge_strategy != "search":
                 kwargs["knowledge_strategy"] = request.knowledge_strategy
+        if request.specialty is not None:
+            kwargs["specialty"] = request.specialty
         if request.memory_session is not None:
             kwargs["memory_notes"] = memory_store.read(request.memory_session)
         return run_article_flow(
