@@ -1,6 +1,12 @@
-# CrewAI Starter Template — v3.3
+# CrewAI Starter Template — v3.4
 
 A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
+
+## v3.4 — Multi-Tenant SaaS Platform
+
+Opt-in enforced tenant plans, per-tenant admission and automation quotas,
+job-worker model budget gates, and tenant-scoped aggregate UTC usage and
+observed-cost reporting. See [SaaS configuration and production boundaries](docs/saas.md).
 
 ## v3.3 — Business Process Orchestration
 
@@ -1929,6 +1935,7 @@ approval, or regulatory compliance certification.
 - v3.0: opt-in durable workflow queue, five templates, separate CrewAI supervisor, explicit review and release, common model gateway, job admission/usage controls, authenticated REST/MCP and administrative console.
 - v3.2: opt-in durable schedule and event queue, authenticated JSON/CSV ingestion, replay protection and independent deterministic trigger worker.
 - v3.3: durable forward-only business process graphs, conditional decisions, explicit human approval, atomic handoff to existing agent jobs, owner-scoped history and process worker.
+- v3.4: SaaS-mode trust binding, operator-managed per-tenant plans, quotas across durable jobs/processes/triggers and deterministic records, aggregate usage reporting and model-worker gate.
 - Future: distributed workers, independent approvals, OIDC, row/column policies, identity/ACL replication, graph databases and community summaries, incremental sync, ACL-aware retrieval, governed large-scale analytic execution, OCR/layout extraction, distributed jobs and authorization, larger benchmark datasets and production load testing.
 
 ## Português

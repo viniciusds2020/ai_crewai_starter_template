@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 from ..governance.policy import enabled, assert_action
 from ..automation.contracts import AutomationResult
+from ..saas import limits
 from .contracts import ScheduleStatus, RunStatus
 
 MAX_SCHEDULES = 200
@@ -51,7 +52,7 @@ def db():
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("CREATE TABLE IF NOT EXISTS trigger_meta (id INTEGER PRIMARY KEY CHECK(id=1), mode TEXT NOT NULL)")
-        mode = "enforced" if enabled() else "local"
+        mode = limits.mode()
         conn.execute("INSERT OR IGNORE INTO trigger_meta VALUES(1,?)", (mode,))
         if conn.execute("SELECT mode FROM trigger_meta WHERE id=1").fetchone()[0] != mode:
             raise TriggerError(503, "Trigger database trust mode mismatch.")
@@ -107,6 +108,7 @@ def create_schedule(request):
     with db() as conn:
         if conn.execute("SELECT count(*) FROM schedules").fetchone()[0] >= MAX_SCHEDULES:
             raise TriggerError(429, "Schedule capacity reached.")
+        limits.schedule_admission(conn,scope[0])
         conn.execute("""INSERT INTO schedules(id,tenant,principal,revision,request,status,next_at,interval,max_runs)
                      VALUES(?,?,?,?,?,'active',?,?,?)""",
                      (id,*scope,request.automation.model_dump_json(),request.first_run_at.isoformat(),
@@ -159,6 +161,7 @@ def enqueue(source, event_id, request):
             return _run(row)
         if not _capacity(conn):
             raise TriggerError(429, "Trigger run capacity reached.")
+        limits.trigger_admission(conn,scope[0])
         id = _insert(conn,scope,source,event_id,None,payload,now().isoformat())
         return _run(_get(conn,"runs",id,scope))
 
@@ -182,8 +185,24 @@ def dispatch_due(stamp=None):
     with db() as conn:
         if not _capacity(conn):
             return False
-        row = conn.execute("SELECT * FROM schedules WHERE status='active' AND next_at<=? ORDER BY next_at,id LIMIT 1",
-                           (stamp.isoformat(),)).fetchone()
+        if limits.on():
+            plans,revision=limits.plans()
+            row=None
+            for candidate in conn.execute("SELECT * FROM schedules WHERE status='active' AND next_at<=? ORDER BY next_at,id",
+                                          (stamp.isoformat(),)).fetchall():
+                plan=plans.get(candidate["tenant"])
+                if plan is None or not plan.active or candidate["revision"]!=revision:
+                    conn.execute("UPDATE schedules SET status='cancelled',next_at=NULL WHERE id=?",(candidate["id"],))
+                    continue
+                try:
+                    limits.trigger_admission(conn,candidate["tenant"],plan,stamp.date().isoformat())
+                except limits.QuotaError:
+                    continue
+                row=candidate
+                break
+        else:
+            row = conn.execute("SELECT * FROM schedules WHERE status='active' AND next_at<=? ORDER BY next_at,id LIMIT 1",
+                               (stamp.isoformat(),)).fetchone()
         if not row:
             return False
         scope = (row["tenant"],row["principal"],row["revision"])

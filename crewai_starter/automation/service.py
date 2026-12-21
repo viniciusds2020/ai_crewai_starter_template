@@ -1,8 +1,9 @@
 """Shared automation boundary; no model calls in synchronous automation runs."""
 from threading import BoundedSemaphore
 from .contracts import AutomationRequest, AutomationResult, HybridRequest, HybridResult
-from ..governance.policy import assert_action
+from ..governance.policy import assert_action, GovernanceError
 from ..platform import store
+from ..saas.limits import reserve_automation
 
 
 _slots = BoundedSemaphore(1)
@@ -18,6 +19,7 @@ def _run(request: AutomationRequest) -> AutomationResult:
     if not _slots.acquire(blocking=False):
         raise AutomationError("busy")
     try:
+        reserve_automation(len(request.batch.records))
         # Lazy: keep API health and tool discovery independent of the CrewAI runtime.
         from .engine import AutomationFlow, AutomationState
         valid = AutomationRequest.model_validate(request.model_dump())
@@ -27,6 +29,8 @@ def _run(request: AutomationRequest) -> AutomationResult:
         if flow.state.result is None:
             raise RuntimeError("No terminal result.")
         return AutomationResult.model_validate(flow.state.result.model_dump())
+    except (GovernanceError,store.JobError):
+        raise
     except Exception:
         raise AutomationError("execution") from None
     finally:

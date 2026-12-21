@@ -12,15 +12,17 @@ import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ..settings import ConfigurationError
+from ..saas.contracts import Plan
 
-Role=Literal["reader","writer","analyst","operator","auditor"]
+Role=Literal["reader","writer","analyst","operator","auditor","tenant_admin"]
 Classification=Literal["public","internal","confidential","restricted"]
 CAPABILITIES={
     "reader":{"knowledge","graph"},
     "writer":{"knowledge","graph","generate","automation"},
     "analyst":{"catalog","data_query","automation"},
     "operator":{"status_global","ingest","automation"},
-    "auditor":{"audit"},
+    "auditor":{"audit","saas_usage"},
+    "tenant_admin":{"saas_usage"},
 }
 ID=r"^[A-Za-z0-9_-]{1,64}$"
 KEY_ENV=r"^STARTER_PRINCIPAL_[A-Z0-9_]{1,80}$"
@@ -33,7 +35,7 @@ class Principal(Strict):
     id:str=Field(pattern=ID)
     tenant:str=Field(pattern=ID)
     key_env:str=Field(pattern=KEY_ENV)
-    roles:tuple[Role,...]=Field(min_length=1,max_length=5)
+    roles:tuple[Role,...]=Field(min_length=1,max_length=6)
 
     @model_validator(mode="after")
     def unique(self):
@@ -43,7 +45,7 @@ class Principal(Strict):
 
 class Grant(Strict):
     resource:str=Field(min_length=1,max_length=255)
-    roles:tuple[Role,...]=Field(min_length=1,max_length=5)
+    roles:tuple[Role,...]=Field(min_length=1,max_length=6)
     principals:tuple[IdentityId,...]=Field(default=(),max_length=128)
     classification:Classification="internal"
     model_allowed:bool=Field(default=False,strict=True)
@@ -59,6 +61,7 @@ class Grant(Strict):
 class Tenant(Strict):
     id:str=Field(pattern=ID)
     allow_model_processing:bool=Field(default=False,strict=True)
+    plan:Plan|None=None
     documents:tuple[Grant,...]=Field(default=(),max_length=128)
     tables:tuple[Grant,...]=Field(default=(),max_length=32)
     @model_validator(mode="after")
@@ -117,11 +120,20 @@ class Access:
 
 _context:ContextVar[Access|None]=ContextVar("starter_access",default=None)
 
+def saas_enabled():
+    mode=os.getenv("STARTER_SAAS_MODE","off").strip()
+    if mode not in {"off","on"}:
+        raise GovernanceError(503,"Invalid SaaS mode.")
+    return mode=="on"
+
+
 def enabled():
     load_dotenv(Path.cwd()/".env",override=False)
     mode=os.getenv("STARTER_GOVERNANCE_MODE","local").strip()
     if mode not in {"local","enforced"}:
         raise GovernanceError(503,"Invalid governance mode.")
+    if saas_enabled() and mode!="enforced":
+        raise GovernanceError(503,"SaaS mode requires enforced governance.")
     return mode=="enforced"
 
 def read_policy():
@@ -134,6 +146,8 @@ def read_policy():
         if len(raw)>128*1024:
             raise ValueError
         policy=Policy.model_validate(yaml.safe_load(raw))
+        if saas_enabled() and any(t.plan is None for t in policy.tenants):
+            raise ValueError("Missing tenant plan.")
         return policy,sha256(raw).hexdigest()
     except Exception:
         raise GovernanceError(503,"Governance policy unavailable or invalid.") from None
@@ -186,8 +200,11 @@ def authorize(provided,action):
         raise GovernanceError(401,"Invalid or missing principal credential.")
     tenant=next(t for t in policy.tenants if t.id==matched.tenant)
     capabilities=frozenset({"identity"}|set().union(*(CAPABILITIES[r] for r in matched.roles)))
+    if saas_enabled():
+        capabilities=capabilities-{"status_global","ingest"}
     access=Access(matched,tenant,revision,action,capabilities)
-    if action not in capabilities or (action=="generate" and not tenant.allow_model_processing):
+    if (action not in capabilities or (action=="generate" and not tenant.allow_model_processing)
+            or (saas_enabled() and (tenant.plan is None or not tenant.plan.active or action in {"status_global","ingest"}))):
         _record(access,action,"denied",revision)
         raise GovernanceError(403,"Operation not permitted.")
     # Authorization audit is mandatory and happens before any data/model call.

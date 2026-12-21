@@ -31,6 +31,8 @@ from .platform import store as jobs
 from .platform.contracts import JobRequest, JobRef, Decision, JobStatus, JobList, Draft
 from .automation.contracts import AutomationRequest, AutomationResult, HybridRequest, HybridResult
 from .automation.service import run_automation, run_hybrid, AutomationError
+from .saas import service as saas
+from .saas.contracts import TenantPlan, UsageReport
 from .processes import store as processes
 from .processes.contracts import ProcessRequest, ProcessRef, ProcessDecision, ProcessSummary, ProcessStatus
 from .triggers import store as triggers
@@ -40,6 +42,7 @@ from .triggers.contracts import (ScheduleRequest, ScheduleStatus, ScheduleRef,
 
 _ACTIONS = {
     "/v1/articles":"generate",
+    "/v1/saas/plan":"saas_usage", "/v1/saas/usage":"saas_usage",
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
     **{"/v1/processes"+suffix:"automation" for suffix in ("","/status","/decision","/cancel")},
     **{"/v1/triggers/"+suffix:"automation" for suffix in (
@@ -285,6 +288,16 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def cancel_process(request: ProcessRef):
         return processes.cancel(request.process_id)
 
+    @app.get("/v1/saas/plan", response_model=TenantPlan, tags=["saas"],
+             dependencies=[Depends(require_key)])
+    def tenant_plan():
+        return saas.plan()
+
+    @app.get("/v1/saas/usage", response_model=UsageReport, tags=["saas"],
+             dependencies=[Depends(require_key)])
+    def tenant_usage():
+        return saas.usage()
+
     @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
     def admin():
         # Public static shell only. All job data requires the authenticated API.
@@ -296,6 +309,8 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def submit_job(request:JobRequest):
         try:
             return jobs.submit(request)
+        except GovernanceError:
+            raise
         except ConfigurationError:
             raise HTTPException(503,detail="Model gateway not configured.") from None
 

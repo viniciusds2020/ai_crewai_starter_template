@@ -9,6 +9,7 @@ from ..governance.policy import enabled, read_policy, authorize, GovernanceError
 from ..platform import store as jobs
 from ..settings import ConfigurationError
 from . import store
+from ..saas.limits import QuotaError
 from .contracts import AutomationStep, BranchStep, ApprovalStep, AgentStep, EndStep
 
 
@@ -71,6 +72,8 @@ def execute(row):
                 store.transition(row,"completed","completed")
             else:
                 raise ValueError("Invalid step.")
+    except QuotaError:
+        store.transition(row,"failed","failed",job_id=row["job_id"],error="tenant_quota")
     except GovernanceError:
         store.transition(row,"failed","failed",job_id=row["job_id"],error="authorization_changed")
     except (ConfigurationError,jobs.JobError):

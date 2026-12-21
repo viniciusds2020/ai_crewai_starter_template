@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from uuid import uuid4
 from ..governance.policy import assert_action, enabled, GovernanceError, screen_model
 from ..platform import store as jobs
+from ..saas import limits
 from .contracts import (ProcessSummary, ProcessStatus, StepEvent, AgentStep,
                         ApprovalStep, ProcessRequest)
 
@@ -82,6 +83,7 @@ def submit(request):
             return _status(conn,row)
         if conn.execute("SELECT count(*) FROM processes").fetchone()[0]>=MAX_PROCESSES:
             raise ProcessError(429,"Process capacity reached.")
+        limits.process_admission(conn,scope[0])
         id=uuid4().hex
         stamp=jobs.now()
         conn.execute("""INSERT INTO processes(id,tenant,principal,revision,event_id,request,status,step,created,updated)
