@@ -1,0 +1,9 @@
+{
+  "event_id": "customer-follow-up-001",
+  "destination": "gmail",
+  "payload": {
+    "kind": "gmail_draft",
+    "subject": "Project follow-up",
+    "body": "Hello, here is a draft follow-up for review."
+  }
+}

@@ -13,8 +13,9 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ..settings import ConfigurationError
 from ..saas.contracts import Plan
+from ..integrations.contracts import Destination
 
-Role=Literal["reader","writer","analyst","operator","auditor","tenant_admin"]
+Role=Literal["reader","writer","analyst","operator","auditor","tenant_admin","integrator","integration_reviewer"]
 Classification=Literal["public","internal","confidential","restricted"]
 CAPABILITIES={
     "reader":{"knowledge","graph"},
@@ -23,6 +24,8 @@ CAPABILITIES={
     "operator":{"status_global","ingest","automation"},
     "auditor":{"audit","saas_usage"},
     "tenant_admin":{"saas_usage"},
+    "integrator":{"integration_request"},
+    "integration_reviewer":{"integration_review"},
 }
 ID=r"^[A-Za-z0-9_-]{1,64}$"
 KEY_ENV=r"^STARTER_PRINCIPAL_[A-Z0-9_]{1,80}$"
@@ -35,7 +38,7 @@ class Principal(Strict):
     id:str=Field(pattern=ID)
     tenant:str=Field(pattern=ID)
     key_env:str=Field(pattern=KEY_ENV)
-    roles:tuple[Role,...]=Field(min_length=1,max_length=6)
+    roles:tuple[Role,...]=Field(min_length=1,max_length=8)
 
     @model_validator(mode="after")
     def unique(self):
@@ -45,7 +48,7 @@ class Principal(Strict):
 
 class Grant(Strict):
     resource:str=Field(min_length=1,max_length=255)
-    roles:tuple[Role,...]=Field(min_length=1,max_length=6)
+    roles:tuple[Role,...]=Field(min_length=1,max_length=8)
     principals:tuple[IdentityId,...]=Field(default=(),max_length=128)
     classification:Classification="internal"
     model_allowed:bool=Field(default=False,strict=True)
@@ -62,6 +65,7 @@ class Tenant(Strict):
     id:str=Field(pattern=ID)
     allow_model_processing:bool=Field(default=False,strict=True)
     plan:Plan|None=None
+    integrations:tuple[Destination,...]=Field(default=(),max_length=16)
     documents:tuple[Grant,...]=Field(default=(),max_length=128)
     tables:tuple[Grant,...]=Field(default=(),max_length=32)
     @model_validator(mode="after")
@@ -92,9 +96,18 @@ class Policy(Strict):
             raise ValueError("unknown or duplicate tenant")
         if len({(p.tenant,p.id) for p in self.principals})!=len(self.principals) or len({p.key_env for p in self.principals})!=len(self.principals):
             raise ValueError("duplicate identity or key reference")
+        destinations = [d for t in self.tenants for d in t.integrations]
+        if len({d.credential_env for d in destinations}) != len(destinations):
+            raise ValueError("Integration credentials must have distinct references.")
         classifications={}
         for tenant in self.tenants:
             identities={p.id for p in self.principals if p.tenant==tenant.id}
+            roles = {p.id:set(p.roles) for p in self.principals if p.tenant==tenant.id}
+            if len({d.alias for d in tenant.integrations}) != len(tenant.integrations):
+                raise ValueError("Duplicate integration alias.")
+            for d in tenant.integrations:
+                if any("integrator" not in roles.get(p,set()) for p in d.requesters) or any("integration_reviewer" not in roles.get(p,set()) for p in d.reviewers):
+                    raise ValueError("Invalid integration principal grant.")
             for kind,grants in (("document",tenant.documents),("table",tenant.tables)):
                 for grant in grants:
                     if not set(grant.principals)<=identities:

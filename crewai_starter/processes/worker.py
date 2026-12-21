@@ -8,6 +8,7 @@ from ..governance.policy import enabled, read_policy, authorize, GovernanceError
 from ..platform import store as jobs
 from ..settings import ConfigurationError
 from . import store
+from ..integrations import store as integrations
 from ..saas.limits import QuotaError
 from .contracts import AutomationStep, BranchStep, ApprovalStep, AgentStep, EndStep
 
@@ -98,9 +99,16 @@ def main(argv=None):
     try:
         with FileLock(str(jobs.path())+".process-worker.lock",timeout=0):
             store.recover()
+            if integrations.active():
+                integrations.recover()
             from ..ops import run_loop
-            return run_loop("processes", run_once, args.once)
-    except (jobs.JobError,store.ProcessError,GovernanceError,Timeout,OSError,ValueError):
+            def iteration():
+                # Each queue receives at most one transition per iteration.
+                processed = run_once()
+                integrated = integrations.run_once()
+                return processed or integrated
+            return run_loop("processes", iteration, args.once)
+    except (jobs.JobError,store.ProcessError,GovernanceError,integrations.IntegrationError,Timeout,OSError,ValueError):
         print("Process worker unavailable; check storage, governance and exclusive lock.")
         return 2
 

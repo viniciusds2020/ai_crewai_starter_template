@@ -1,0 +1,46 @@
+version: 1
+tenants:
+  - id: demo
+    allow_model_processing: false
+    integrations:
+      - alias: gmail
+        kind: gmail_draft
+        credential_env: STARTER_INTEGRATION_GMAIL_TOKEN
+        requesters: [jarvis]
+        reviewers: [reviewer]
+        recipient: customer@example.com
+      - alias: outlook
+        kind: outlook_draft
+        credential_env: STARTER_INTEGRATION_OUTLOOK_TOKEN
+        requesters: [jarvis]
+        reviewers: [reviewer]
+        recipient: customer@example.com
+      - alias: teams
+        kind: teams_message
+        credential_env: STARTER_INTEGRATION_TEAMS_TOKEN
+        requesters: [jarvis]
+        reviewers: [reviewer]
+        team_id: "11111111-1111-1111-1111-111111111111"
+        channel_id: "19:synthetic@thread.tacv2"
+      - alias: crm
+        kind: hubspot_task
+        credential_env: STARTER_INTEGRATION_HUBSPOT_TOKEN
+        requesters: [jarvis]
+        reviewers: [reviewer]
+        hubspot_owner: "123456"
+      - alias: erp
+        kind: odoo_order_count
+        credential_env: STARTER_INTEGRATION_ODOO_TOKEN
+        requesters: [jarvis]
+        reviewers: [reviewer]
+        odoo_origin: https://example-company.odoo.com
+        odoo_database: example-company
+principals:
+  - id: jarvis
+    tenant: demo
+    key_env: STARTER_PRINCIPAL_JARVIS
+    roles: [integrator]
+  - id: reviewer
+    tenant: demo
+    key_env: STARTER_PRINCIPAL_REVIEWER
+    roles: [integration_reviewer]

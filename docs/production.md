@@ -65,7 +65,7 @@ Each backup is a new private directory with SQLite snapshots and a SHA-256 manif
 
 Backup covers jobs/processes/Jarvis/tenant automation counters, triggers and governance audit only. Separately protect policy, keys (secret manager), knowledge, snapshots, retrieval indexes, memory/state and configuration. Stores remain subject to their capacity limits.
 
-Restore into a **new** private state directory while offline: verify backup, copy the three DBs to configured destination paths with mode 0600, ensure policy and trust mode match the original deployment, initialize separate state, start workers and run preflight. Preserve original state until validated. Never restore over a live writer. Define recovery point and recovery time targets; one VPS cannot guarantee failover. Multi-node deployment requires distributed transactional queue, shared state and coordination.
+Restore into a **new** private state directory while offline: verify backup, copy the three DBs to configured destination paths with mode 0600, ensure policy and trust mode match the original deployment, initialize separate state, before starting workers on V4.1+ restored stores, follow the [integration quarantine procedure](integrations.md#durability-accounting-and-recovery) if integration requests exist. Start workers and run preflight. Preserve original state until validated. Never restore over a live writer. Define recovery point and recovery time targets; one VPS cannot guarantee failover. Multi-node deployment requires distributed transactional queue, shared state and coordination.
 
 ## 5. Acceptance checklist
 

@@ -32,6 +32,8 @@ from .platform.contracts import JobRequest, JobRef, Decision, JobStatus, JobList
 from .automation.contracts import AutomationRequest, AutomationResult, HybridRequest, HybridResult
 from .automation.service import run_automation, run_hybrid, AutomationError
 from .workforce import store as workforce
+from .integrations import store as integrations
+from .integrations.contracts import Proposal, Ref as IntegrationRef, Decision as IntegrationDecision
 from .workforce.contracts import Catalog, MissionRequest, MissionRef, MissionDecision, MissionStatus, MissionList
 from .saas import service as saas
 from .saas.contracts import TenantPlan, UsageReport
@@ -44,6 +46,8 @@ from .triggers.contracts import (ScheduleRequest, ScheduleStatus, ScheduleRef,
 
 _ACTIONS = {
     "/v1/articles":"generate",
+    **{"/v1/integrations/"+suffix:"integration_request" for suffix in ("catalog","requests","requests/status")},
+    **{"/v1/integrations/"+suffix:"integration_review" for suffix in ("review/pending","review/preview","review/decision")},
     **{"/v1/workforce/"+suffix:"automation" for suffix in ("catalog","missions","missions/status","missions/decision")},
     "/v1/saas/plan":"saas_usage", "/v1/saas/usage":"saas_usage",
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
@@ -343,6 +347,34 @@ def create_app(api_key: str | None = None) -> FastAPI:
             raise
         except ConfigurationError:
             raise HTTPException(503,detail="Model gateway not configured.") from None
+
+    @app.exception_handler(integrations.IntegrationError)
+    async def integration_error(_: Request, exc: integrations.IntegrationError):
+        return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+
+    @app.get("/v1/integrations/catalog", tags=["integrations"], dependencies=[Depends(require_key)])
+    def integration_catalog():
+        return integrations.catalog()
+
+    @app.post("/v1/integrations/requests", tags=["integrations"], dependencies=[Depends(require_key)], status_code=202)
+    def integration_submit(request: Proposal):
+        return integrations.submit(request)
+
+    @app.post("/v1/integrations/requests/status", tags=["integrations"], dependencies=[Depends(require_key)])
+    def integration_status(request: IntegrationRef):
+        return integrations.status(request.request_id)
+
+    @app.get("/v1/integrations/review/pending", tags=["integrations"], dependencies=[Depends(require_key)])
+    def integration_pending():
+        return integrations.pending()
+
+    @app.post("/v1/integrations/review/preview", tags=["integrations"], dependencies=[Depends(require_key)])
+    def integration_preview(request: IntegrationRef):
+        return integrations.preview(request.request_id)
+
+    @app.post("/v1/integrations/review/decision", tags=["integrations"], dependencies=[Depends(require_key)])
+    def integration_decide(request: IntegrationDecision):
+        return integrations.decide(request)
 
     @app.get("/workforce", response_class=HTMLResponse, include_in_schema=False)
     def workforce_console():
