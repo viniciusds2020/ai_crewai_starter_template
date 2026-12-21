@@ -1,0 +1,20 @@
+# Place inside the http context; use a real domain and provision certificates.
+limit_req_zone $binary_remote_addr zone=starter_limit:10m rate=10r/s;
+server {
+    listen 443 ssl;
+    server_name ai.example.com;
+    ssl_certificate /etc/letsencrypt/live/ai.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/ai.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 256k;
+    access_log off;
+    location = /ready { deny all; }
+    location = /health { deny all; }
+    location / {
+        limit_req zone=starter_limit burst=20 nodelay;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 180s;
+    }
+}

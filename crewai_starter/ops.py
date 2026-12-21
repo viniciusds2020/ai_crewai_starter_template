@@ -1,0 +1,329 @@
+"""Operator-only production checks, worker heartbeat and offline SQLite backups."""
+from __future__ import annotations
+
+import argparse
+from contextlib import ExitStack, closing
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import sqlite3
+import stat
+import tempfile
+import threading
+import time
+
+from filelock import FileLock
+
+DB_ENV = {
+    "jobs.sqlite3": "STARTER_JOBS_DB",
+    "triggers.sqlite3": "STARTER_TRIGGERS_DB",
+    "audit.sqlite3": "STARTER_GOVERNANCE_AUDIT",
+}
+WORKERS = ("jobs", "processes", "triggers")
+SCHEMAS = {
+    "jobs.sqlite3": {"platform_meta", "jobs", "events", "processes", "process_events",
+                     "workforce_missions", "workforce_children"},
+    "triggers.sqlite3": {"trigger_meta", "schedules", "runs"},
+    "audit.sqlite3": {"decisions"},
+}
+
+
+def private(path: Path, *, directory=False):
+    """Trust a regular operator-owned file/directory, not a symlink."""
+    st = path.lstat()
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if not kind(st.st_mode) or st.st_mode & 0o077 or st.st_uid != os.getuid():
+        raise ValueError("Unsafe state path.")
+
+
+def paths(*, missing=False):
+    result = {}
+    for name, env in DB_ENV.items():
+        value = os.getenv(env, "").strip()
+        if not value:
+            raise ValueError("Missing state path.")
+        p = Path(value).absolute()
+        private(p.parent, directory=True)
+        if p.is_symlink() or p.exists() or not missing:
+            private(p)
+        result[name] = p
+    if len({p.resolve() for p in result.values()}) != len(result):
+        raise ValueError("State paths must be different.")
+    present = [p.stat() for p in result.values() if p.exists()]
+    if len({(s.st_dev, s.st_ino) for s in present}) != len(present):
+        raise ValueError("State files must be different.")
+    return result
+
+
+def production():
+    from .governance.policy import enabled, saas_enabled, read_policy
+    mode = os.getenv("STARTER_PRODUCTION_MODE", "off")
+    if mode not in {"off", "on"}:
+        raise ValueError("Invalid production mode.")
+    enforced = enabled()
+    if mode == "on" and not (enforced and saas_enabled()):
+        raise ValueError("Production requires SaaS governance.")
+    if enforced:
+        policy, _ = read_policy()
+        keys = [os.getenv(p.key_env, "") for p in policy.principals]
+        if (not keys or len(set(keys)) != len(keys) or
+                any(not 32 <= len(k) <= 512 or not k.strip() or k.strip() != k for k in keys)):
+            raise ValueError("Invalid credentials.")
+    elif len(os.getenv("STARTER_API_KEY", "").strip()) < 32 or os.getenv("STARTER_API_KEY") == "your_local_service_key_here":
+        raise ValueError("Invalid service key.")
+
+
+def connect_ro(path):
+    return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2)
+
+
+def inspect_db(name, path, *, integrity=False, check_mode=True):
+    from .saas.limits import mode
+    from .governance.audit import MAX_EVENTS, MAX_BYTES
+    with closing(connect_ro(path)) as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not SCHEMAS[name] <= tables:
+            raise ValueError("State schema missing.")
+        if check_mode and name != "audit.sqlite3":
+            table = "platform_meta" if name == "jobs.sqlite3" else "trigger_meta"
+            if conn.execute(f"SELECT mode FROM {table} WHERE id=1").fetchone() != (mode(),):
+                raise ValueError("State mode mismatch.")
+        if check_mode and name == "audit.sqlite3":
+            if path.stat().st_size > MAX_BYTES or conn.execute("SELECT count(*) FROM decisions").fetchone()[0] >= MAX_EVENTS:
+                raise ValueError("Audit capacity reached.")
+        if integrity and conn.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise ValueError("Database consistency check failed.")
+
+
+def required_workers():
+    raw = os.getenv("STARTER_REQUIRED_WORKERS", "")
+    values = tuple(x.strip() for x in raw.split(",") if x.strip())
+    if len(set(values)) != len(values) or not set(values) <= set(WORKERS):
+        raise ValueError("Invalid required workers.")
+    if os.getenv("STARTER_PRODUCTION_MODE") == "on" and set(values) != set(WORKERS):
+        raise ValueError("Production requires all workers.")
+    return values
+
+
+def heartbeat_dir():
+    raw = os.getenv("STARTER_OPS_DIR", "").strip()
+    if not raw:
+        raise ValueError("Missing heartbeat directory.")
+    path = Path(raw).absolute()
+    private(path, directory=True)
+    return path
+
+
+def live(name):
+    path = heartbeat_dir() / (name + ".json")
+    private(path)
+    with path.open() as f:
+        data = json.loads(f.read(1024))
+    if data["running"] is not True or not 0 <= time.time() - data["timestamp"] <= 30:
+        raise ValueError("Worker heartbeat stale.")
+
+
+def preflight(*, integrity=False):
+    """Return only fixed diagnostic codes; never paths, credentials or content."""
+    from .settings import Settings
+    checks = {}
+
+    def check(name, fn):
+        try:
+            fn()
+        except Exception:
+            checks[name] = False
+        else:
+            checks[name] = True
+
+    check("governance", production)
+    check("model_config", Settings.from_env)
+    try:
+        dbs = paths()
+    except Exception:
+        checks["state_paths"] = False
+    else:
+        checks["state_paths"] = True
+        for name, path in dbs.items():
+            check(name.split(".")[0] + "_db", lambda: inspect_db(name, path, integrity=integrity))
+    try:
+        workers = required_workers()
+    except Exception:
+        checks["worker_config"] = False
+    else:
+        checks["worker_config"] = True
+        for name in workers:
+            check("worker_" + name, lambda: live(name))
+    return {"ready": all(checks.values()), "checks": checks}
+
+
+def initialize():
+    """Initialize all stores without submitting work or calling a model."""
+    from .settings import Settings
+    from .workforce import store as workforce
+    from .triggers import store as triggers
+    from .governance.audit import _db
+    production()
+    Settings.from_env()
+    paths(missing=True)
+    if required_workers():
+        heartbeat_dir()
+    with workforce.db():
+        pass
+    with triggers.db():
+        pass
+    with closing(_db()) as db, db:
+        pass
+
+
+class Heartbeat:
+    def __init__(self, name):
+        if name not in WORKERS:
+            raise ValueError("Unknown worker.")
+        self.path = heartbeat_dir() / (name + ".json") if os.getenv("STARTER_OPS_DIR") else None
+        self.stop = threading.Event()
+        self.thread = None
+
+    def write(self, running):
+        fd, tmp = tempfile.mkstemp(dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump({"running": running, "timestamp": time.time()}, f)
+            os.replace(tmp, self.path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+
+    def tick(self):
+        while not self.stop.wait(5):
+            try:
+                self.write(True)
+            except OSError:
+                # A stale heartbeat fails readiness; do not reveal paths.
+                return
+
+    def __enter__(self):
+        if self.path:
+            self.write(True)
+            self.thread = threading.Thread(target=self.tick, daemon=True)
+            self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        if self.thread:
+            self.stop.set()
+            self.thread.join()
+            self.write(False)
+
+
+def run_loop(name, action, once=False):
+    if once:
+        action()
+        return 0
+    stop = threading.Event()
+    old = {}
+    def shutdown(*_):
+        stop.set()
+    try:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            old[sig] = signal.signal(sig, shutdown)
+        with Heartbeat(name):
+            while not stop.is_set():
+                if not action():
+                    stop.wait(2)
+        return 0
+    finally:
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def backup(destination):
+    """Caller must stop all writers (including API) before this operation."""
+    dbs = paths()
+    destination = Path(destination).absolute()
+    private(destination.parent, directory=True)
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("Backup destination already exists.")
+    with ExitStack() as stack:
+        for path, suffix in ((dbs["jobs.sqlite3"], ".worker.lock"),
+                             (dbs["jobs.sqlite3"], ".process-worker.lock"),
+                             (dbs["triggers.sqlite3"], ".worker.lock")):
+            stack.enter_context(FileLock(str(path) + suffix, timeout=0))
+        stage = Path(tempfile.mkdtemp(prefix=".backup-", dir=destination.parent))
+        try:
+            manifest = {}
+            for name, source in dbs.items():
+                target = stage / name
+                target.touch(mode=0o600, exist_ok=False)
+                with closing(connect_ro(source)) as src, closing(sqlite3.connect(target)) as dst:
+                    src.backup(dst)
+                inspect_db(name, target, integrity=True, check_mode=False)
+                manifest[name] = digest(target)
+            file = stage / "manifest.json"
+            file.touch(mode=0o600, exist_ok=False)
+            file.write_text(json.dumps({"format": 1, "sha256": manifest}, sort_keys=True))
+            verify(stage)
+            stage.rename(destination)
+        finally:
+            if stage.exists():
+                shutil.rmtree(stage)
+
+
+def verify(directory):
+    directory = Path(directory).absolute()
+    private(directory, directory=True)
+    manifest = directory / "manifest.json"
+    private(manifest)
+    with manifest.open() as f:
+        data = json.loads(f.read(4096))
+    if data["format"] != 1 or set(data["sha256"]) != set(DB_ENV):
+        raise ValueError("Invalid manifest.")
+    for name, expected in data["sha256"].items():
+        path = directory / name
+        private(path)
+        if digest(path) != expected:
+            raise ValueError("Backup checksum mismatch.")
+        inspect_db(name, path, integrity=True, check_mode=False)
+
+
+def main(argv=None):
+    from dotenv import load_dotenv
+    load_dotenv(Path.cwd() / ".env", override=False)
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init")
+    commands.add_parser("preflight")
+    b = commands.add_parser("backup")
+    b.add_argument("--destination", required=True)
+    b.add_argument("--offline-confirmed", required=True, action="store_true")
+    v = commands.add_parser("verify")
+    v.add_argument("--directory", required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "preflight":
+            report = preflight(integrity=True)
+            print(json.dumps(report, sort_keys=True))
+            return 0 if report["ready"] else 2
+        if args.command == "init":
+            initialize()
+        elif args.command == "backup":
+            backup(args.destination)
+        else:
+            verify(args.directory)
+        print(json.dumps({"status": "ok", "operation": args.command}))
+        return 0
+    except Exception:
+        print(json.dumps({"status": "failed", "operation": args.command}))
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

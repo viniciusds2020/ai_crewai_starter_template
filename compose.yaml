@@ -22,6 +22,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+    stop_grace_period: 2m
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -44,6 +45,7 @@ services:
       - ./governance:/app/governance:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    stop_grace_period: 2m
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -58,6 +60,7 @@ services:
     volumes:
       - starter-state:/app/state
       - ./governance:/app/governance:ro
+    stop_grace_period: 2m
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -72,6 +75,7 @@ services:
     volumes:
       - starter-state:/app/state
       - ./governance:/app/governance:ro
+    stop_grace_period: 2m
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
