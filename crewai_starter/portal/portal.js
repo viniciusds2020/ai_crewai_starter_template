@@ -5,6 +5,8 @@ const view = $("view"), nav = $("nav"), message = $("message");
 let session = null, busy = false, current = "overview", ssoAvailable = false, workflowDirty = null;
 const pages = [
   ["overview", "Visão geral", null, "◫"],
+  ["command", "Central Jarvis", "saas_usage", "◉"],
+  ["capabilities", "Catálogo de capacidades", null, "▦"],
   ["missions", "Equipe e missões", "automation", "◎"],
   ["jobs", "Fila de agentes", "generate", "≋"],
   ["automations", "Automações", "automation", "↯"],
@@ -32,6 +34,7 @@ const templates = {knowledge_briefing:"Briefing de conhecimento",legal_research:
 const num = x => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR");
 const money = (x,currency) => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR",{style:"currency",currency,maximumFractionDigits:6});
 const allowed = cap => !!session && (!cap || cap.split("|").some(c => session.identity.capabilities.includes(c) && (c!=="identity_admin"||ssoAvailable)));
+const pageEnabled = p => allowed(p[2]) && (!["command","capabilities"].includes(p[0]) || session?.commandCenter === true);
 const uuid = () => Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,"0")).join("");
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
@@ -97,7 +100,7 @@ function detail(title,value,back,...buttons) {
     panel("Detalhes",details(value),el("div","actions",buttons))));
 }
 async function render(id) {
-  const page=pages.find(p=>p[0]===id); if(!page||!allowed(page[2]))return;
+  const page=pages.find(p=>p[0]===id); if(!page||!pageEnabled(page))return;
   if(workflowDirty?.()&&!confirm("Descartar alterações não salvas do fluxo?"))return;
   workflowDirty=null;
   current=id;$("breadcrumb").textContent=page[1];for(const n of nav.children) n.setAttribute("aria-current",n.dataset.page===id?"page":"false");
@@ -122,7 +125,7 @@ const views={
         allowed("generate")?metric("Jobs",tasks[1]?num(tasks[1].jobs.length):"—","Registros acessíveis"):null,
         allowed("automation")?metric("Processos",tasks[2]?num(tasks[2].length):"—","Registros acessíveis"):null,
         allowed("saas_usage")?metric("Registros hoje",tasks[3]?num(tasks[3].automation_records_today):"—","Consumo da empresa"):null),
-      panel("Acesso rápido",el("div","grid",pages.slice(1).filter(p=>allowed(p[2])).map(p=>button(p[1],()=>render(p[0])))))));
+      panel("Acesso rápido",el("div","grid",pages.slice(1).filter(pageEnabled).map(p=>button(p[1],()=>render(p[0])))))));
   },
   async missions(){
     const [catalog,list]=await Promise.all([api("/v1/workforce/catalog"),api("/v1/workforce/missions")]);
@@ -210,6 +213,48 @@ const views={
       metric("Jobs sem tokens completos",num(r.jobs_with_unknown_tokens))),notice("O custo conhecido pode ser parcial. Ausência de estimativa não significa custo zero.")),
       panel("Orçamento diário LLMOps",ops?el("div","grid metrics",metric("Limite diário",money(ops.tenant_daily_budget_micro_usd/1e6,"USD")),metric("Custo observado",money(ops.known_micro_usd/1e6,"USD")),metric("Saldo conhecido",money(ops.tenant_known_remaining_micro_usd==null?null:ops.tenant_known_remaining_micro_usd/1e6,"USD"),ops.estimate_complete?"Estimativa observada":"Estimativa incompleta")):notice("Perfil de custo LLMOps não disponível.")),
       panel("Governança de consumo",details(r))));
+  },
+  async capabilities(){
+    const root=el("div","section",heading("Catálogo de capacidades","Ferramentas e especialistas disponíveis para seu perfil. A execução continua sujeita a autorizações, cotas e aprovações."));
+    const data=await optional("/v1/command-center/catalog");
+    if(!data){root.append(notice("Catálogo não habilitado ou indisponível."));show(root);return;}
+    const names={knowledge:"Conhecimento",graph:"GraphRAG",structured_data:"Dados estruturados",agents:"Agentes CrewAI",missions:"Missões Jarvis",automation:"Automações",processes:"Processos",workflows:"Editor de fluxos",marketplace:"Marketplace",integration_requests:"Solicitações de integração",integration_review:"Revisão de integrações",usage:"Consumo",billing:"Cobrança",operations:"Indicadores",incidents:"Incidentes",audit:"Auditoria",identity:"Usuários e acessos"};
+    root.append(panel("Capacidades do perfil",el("div","rows",data.capabilities.map(c=>{
+      const page=pages.find(p=>p[0]===c.portal_page);
+      return el("div","task",el("strong","",names[c.code]||c.code),el("span","pill "+(c.configured?"good":"warning"),c.configured?"Configurado":"Indisponível"),c.configured&&page&&allowed(page[2])?button("Abrir",()=>render(page[0]),"link-btn"):null);
+    }))));
+    const roles={commercial:"Comercial",finance:"Financeiro",administration:"Administrativo",architecture:"Arquitetura",projects:"Projetos",marketing:"Marketing",quality:"Qualidade"};
+    if(data.specialists.length)root.append(panel("Especialistas Jarvis",grid(...data.specialists.map(i=>el("div","metric",el("strong","",roles[i.role]||i.name),el("small","muted",i.advisory_types.length?"Advisoria com revisão humana":""),el("small","muted",i.automation_types.map(t=>workflows[t]||t).join(" · ")))))));
+    show(root);
+  },
+  async command(){
+    const root=el("div","section",heading("Central Jarvis","Resumo executivo do seu tenant. Contagens de registros retidos e valores comerciais parciais, sem novas ações automáticas."));
+    const period=select({"1":"Hoje","7":"Últimos 7 dias","30":"Últimos 30 dias"});period.value="7";
+    const body=el("div","section");
+    const stage={evaluation:"Avaliação",pilot:"Piloto",service:"Em serviço",paused:"Pausado"};
+    const source={available:"Disponível",partial:"Parcial",unavailable:"Indisponível",disabled:"Desativado",invalid:"Inválido",inactive:"Inativo",no_cycle:"Sem ciclo",open:"Aberto",closed:"Fechado"};
+    const checks={contract_reviewed:"Contrato revisado",data_access_reviewed:"Acesso aos dados revisado",acceptance_tests_passed:"Testes de aceitação",rollback_exercised:"Plano de reversão exercitado",support_owner_assigned:"Responsável de suporte definido"};
+    const suggestions={verify_state:["Verificar fonte de dados",""],inspect_incidents:["Investigar incidentes","incidents"],verify_incident_source:["Verificar fonte de incidentes",""],inspect_slo:["Investigar objetivos fora da meta","operations"],collect_slo_evidence:["Coletar evidências adicionais de SLO","operations"],verify_slo_source:["Verificar fonte de SLO",""],review_agent_outputs:["Revisar entregas de agentes","jobs"],review_process_approvals:["Verificar aprovações de processos","processes"],review_missions:["Verificar missões pendentes","missions"],verify_billing_cycle:["Verificar ciclo comercial","billing"],review_pilot_checklist:["Revisar checklist com o operador",""]};
+    const total=(obj,keys)=>obj?keys.reduce((sum,key)=>sum+(obj[key]||0),0):null;
+    const pct=n=>n==null?"Sem dados":(n/100).toLocaleString("pt-BR",{maximumFractionDigits:2})+"%";
+    async function refreshCommand(){
+      const r=await api("/v1/command-center/dashboard",{days:Number(period.value)});
+      const w=r.work,c=r.commercial,s=r.slo,p=r.pilot;
+      const recommendations=r.recommendations.map(i=>{
+        const [title,target]=suggestions[i.code]||[i.code,""];
+        const page=pages.find(p=>p[0]===target);
+        return el("div","task",el("div","",el("strong","",title),el("small","muted",i.count==null?"":num(i.count)+" ocorrências")),el("span","pill "+(i.priority==="high"?"bad":"warning"),i.priority==="high"?"Alta":"Moderada"),page&&allowed(page[2])?button("Abrir",()=>render(page[0]),"link-btn"):null);
+      });
+      body.replaceChildren(
+        panel("Conta e ciclo comercial",grid(metric("Plano",r.plan_code,stage[r.stage]),metric("Demonstrativo",money(c.statement_total_brl_cents==null?null:c.statement_total_brl_cents/100,"BRL"),source[c.status]),metric("Checklist do piloto",p.checklist_complete?"Completo":"Pendente","Atestações do operador")),notice("Demonstrativo não representa receita recebida. Checklist não certifica prontidão em produção.")),
+        panel("Trabalho retido",grid(metric("Jobs em fila / execução",num(total(w.jobs,["queued","running"]))),metric("Jobs aprovados",num(total(w.jobs,["approved"]))),metric("Processos concluídos",num(total(w.processes,["completed"]))),metric("Missões aguardando aprovação",num(total(w.missions,["pending_approval"]))),metric("Registros reservados no mês",num(w.automation?.reserved_records_month)),metric("Incidentes ativos",num(total(w.incidents,["open","acknowledged"])))),notice("Fonte de jobs: "+source[w.status]+" · Gatilhos: "+source[r.triggers.status]+". Registros reservados não equivalem a sucesso ou horas economizadas.")),
+        panel("Indicadores de serviço",grid(metric("Sucesso HTTP",pct(s.api_success_bps),source[s.status]),metric("Sucesso técnico dos agentes",pct(s.job_execution_success_bps),source[s.status]))),
+        panel("Recomendações do Jarvis",recommendations.length?recommendations:notice("Nenhuma recomendação com base nas fontes disponíveis. Não é garantia de ausência de falhas.")),
+        panel("Checklist do piloto",Object.entries(p.attestations).map(([k,v])=>el("div","task",el("strong","",checks[k]||k),el("span","pill "+(v?"good":"warning"),v?"Atestado":"Pendente"))),p.missing_features.length?notice("Recursos requeridos não configurados: "+p.missing_features.join(", ")):null),
+        notice("Horário de referência: "+r.as_of_utc+" · Janela selecionada aplica-se aos SLOs; demonstrativo e reservas são mensais."));
+    }
+    period.addEventListener("change",()=>run(refreshCommand));
+    root.append(panel("Janela dos SLOs",field("Período UTC",period)),body);show(root);await refreshCommand();
   },
   async incidents(){
     const root=el("div","section",heading("Incidentes","Acompanhe desvios operacionais do seu tenant e confirme a ciência das ocorrências."));
@@ -356,10 +401,10 @@ async function enter(ctx){
   session=ctx;$("access-key").value="";$("connect").disabled=true;$("sso-start").disabled=true;$("login-error").textContent="";
   try{
     const response=await api("/v1/portal/session",undefined,ctx);if(session!==ctx)return;
-    ctx.identity=response.identity;
+    ctx.identity=response.identity;ctx.commandCenter=response.command_center===true;
     $("tenant-name").textContent=ctx.identity.tenant;$("tenant-initial").textContent=ctx.identity.tenant.slice(0,2).toUpperCase();
     $("principal-name").textContent=ctx.identity.principal;$("principal-initial").textContent=ctx.identity.principal.slice(0,1).toUpperCase();$("principal-role").textContent=ctx.identity.roles.join(", ");
-    nav.replaceChildren(...pages.filter(p=>allowed(p[2])).map(p=>{const b=button("",()=>render(p[0]),"nav-btn");b.dataset.page=p[0];b.append(el("span","nav-icon",p[3]),el("span","",p[1]));return b;}));
+    nav.replaceChildren(...pages.filter(pageEnabled).map(p=>{const b=button("",()=>render(p[0]),"nav-btn");b.dataset.page=p[0];b.append(el("span","nav-icon",p[3]),el("span","",p[1]));return b;}));
     $("login").hidden=true;$("workspace").hidden=false;await run(()=>render("overview"));
   }catch(e){if(session===ctx)disconnect(e instanceof TypeError?"Falha de conexão.":e.message);}
   finally{$("sso-start").disabled=false;}

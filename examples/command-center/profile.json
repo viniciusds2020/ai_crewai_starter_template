@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "accounts": [
+    {
+      "tenant": "demo_a",
+      "contract_ref": "DEMO-A-PILOT",
+      "stage": "pilot",
+      "required_features": ["portal", "operations", "incidents", "billing"],
+      "checklist": {}
+    },
+    {
+      "tenant": "demo_b",
+      "contract_ref": "DEMO-B-EVALUATION",
+      "stage": "evaluation",
+      "required_features": ["portal"],
+      "checklist": {}
+    }
+  ]
+}
