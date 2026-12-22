@@ -74,3 +74,12 @@ Restore into a **new** private state directory while offline: verify backup, cop
 - Test worker death, restart, audit/queue capacity alerts and TLS.
 - Test backup/restore on a disposable deployment and measure recovery time.
 - Perform load and cost benchmarks before promising a customer SLA.
+
+### Optional V4.9 incident scheduler
+
+If incident management is enabled, stop the incident scan/delivery scheduler
+along with the API and workers before an offline backup or restore. After
+restore, run `python -m crewai_starter.ops incident-quarantine --offline-confirmed`
+before re-enabling delivery; restored pending/sending notifications must not
+be blindly replayed. See [incident management](incidents.md) for scheduler,
+routing, capacity and recovery semantics.
