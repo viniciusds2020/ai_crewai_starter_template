@@ -87,6 +87,8 @@ def inspect_db(name, path, *, integrity=False, check_mode=True):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not SCHEMAS[name] <= tables:
             raise ValueError("State schema missing.")
+        if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_MARKETPLACE") == "on" and not {"marketplace_releases","marketplace_installs"} <= tables:
+            raise ValueError("Marketplace schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_WORKFLOW_BUILDER") == "on" and not {"workflow_designs","workflow_versions","workflow_runs"} <= tables:
             raise ValueError("Workflow schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_BILLING") == "on" and not {"billing_periods","billing_job_costs"} <= tables:
@@ -161,6 +163,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_WORKFLOW_BUILDER","off")!="off":
         from .workflows.service import preflight as workflow_preflight
         check("workflow_config", workflow_preflight)
+    if os.getenv("STARTER_MARKETPLACE","off")!="off":
+        from .marketplace.service import preflight as marketplace_preflight
+        check("marketplace_config", marketplace_preflight)
     from .integrations.store import validate_config
     if os.getenv("STARTER_INTEGRATIONS", "off") != "off":
         check("integration_config", validate_config)
@@ -209,6 +214,9 @@ def initialize():
         from .workflows import service as workflows
         if workflows.active():
             workflows.init(conn)
+        from .marketplace import service as marketplace
+        if marketplace.active():
+            marketplace.init(conn)
     with triggers.db():
         pass
     if integrations.active():
@@ -342,6 +350,11 @@ def main(argv=None):
     commands.add_parser("init")
     commands.add_parser("preflight")
     commands.add_parser("identity-validate")
+    publish=commands.add_parser("marketplace-publish")
+    publish.add_argument("--file",required=True)
+    retire=commands.add_parser("marketplace-retire")
+    retire.add_argument("--slug",required=True)
+    retire.add_argument("--version",required=True,type=int)
     for operation in ("billing-open","billing-close","billing-report"):
         bp=commands.add_parser(operation)
         bp.add_argument("--tenant",required=True)
@@ -366,6 +379,11 @@ def main(argv=None):
             report = preflight(integrity=True)
             print(json.dumps(report, sort_keys=True))
             return 0 if report["ready"] else 2
+        if args.command in ("marketplace-publish","marketplace-retire"):
+            from .marketplace import service as marketplace
+            result=marketplace.publish_file(args.file) if args.command=="marketplace-publish" else marketplace.retire(args.slug,args.version)
+            print(json.dumps(result,sort_keys=True))
+            return 0
         if args.command in ("billing-open","billing-close","billing-report"):
             from .billing import service as billing
             operation={"billing-open":billing.open_period,"billing-close":billing.close_period,"billing-report":billing.operator_report}[args.command]

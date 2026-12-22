@@ -10,6 +10,7 @@ const pages = [
   ["automations", "Automações", "automation", "↯"],
   ["processes", "Processos e agendas", "automation", "▤"],
   ["builder", "Editor de fluxos", "automation", "⌘"],
+  ["marketplace", "Marketplace", "automation", "▧"],
   ["integrations", "Integrações", "integration_request|integration_review", "⇄"],
   ["usage", "Plano e consumo", "saas_usage", "▥"],
   ["billing", "Cobrança", "saas_usage", "¤"],
@@ -102,6 +103,7 @@ async function render(id) {
 }
 const views={
   async builder(){await workflowBuilder();},
+  async marketplace(){await marketplaceView();},
   async overview(){
     const identity=session.identity;
     const tasks=await Promise.all([

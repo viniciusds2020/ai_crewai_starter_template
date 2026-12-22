@@ -120,28 +120,37 @@ def get(ref):
         return _version(conn,_get(conn,ref.workflow_id,owner),ref.version)
 
 
+def insert_prepared(conn,owner,event_id,draft,payload,*,allow_existing=True):
+    if owner!=scope():
+        raise GovernanceError(403,"Workflow authorization changed.")
+    if payload!=draft.model_dump_json() or len(payload.encode())>MAX_BYTES:
+        raise GovernanceError(422,"Invalid prepared workflow design.")
+    init(conn)
+    row=conn.execute("SELECT * FROM workflow_designs WHERE tenant=? AND principal=? AND revision=? AND event_id=?",(*owner,event_id)).fetchone()
+    if row:
+        if not allow_existing:
+            raise GovernanceError(409,"Workflow event ID already exists.")
+        original=conn.execute("SELECT draft FROM workflow_versions WHERE workflow_id=? AND version=1",(row["id"],)).fetchone()
+        if original is None or original["draft"]!=payload:
+            raise GovernanceError(409,"Workflow event ID already used with another design.")
+        return _version(conn,row,1)
+    if (conn.execute("SELECT count(*) FROM workflow_designs").fetchone()[0]>=MAX_DESIGNS or
+        conn.execute("SELECT count(*) FROM workflow_designs WHERE tenant=? AND principal=? AND revision=?",owner).fetchone()[0]>=MAX_OWNER):
+        raise GovernanceError(429,"Workflow design capacity reached.")
+    _storage_budget(conn,payload)
+    id_=uuid4().hex
+    stamp=jobs.now()
+    conn.execute("INSERT INTO workflow_designs VALUES(?,?,?,?,?,?,1,?,?)",
+                 (id_,*owner,event_id,draft.title,stamp,stamp))
+    conn.execute("INSERT INTO workflow_versions VALUES(?,1,?,?)",(id_,payload,stamp))
+    return _version(conn,_get(conn,id_,owner),1)
+
+
 def create(request):
     owner=scope()
     payload=_payload(request.draft)
     with jobs.db() as conn:
-        init(conn)
-        row=conn.execute("SELECT * FROM workflow_designs WHERE tenant=? AND principal=? AND revision=? AND event_id=?",(*owner,request.event_id)).fetchone()
-        if row:
-            original=conn.execute("SELECT draft FROM workflow_versions WHERE workflow_id=? AND version=1",(row["id"],)).fetchone()
-            if original is None or original["draft"]!=payload:
-                raise GovernanceError(409,"Workflow event ID already used with another design.")
-            return _version(conn,row,1)
-        if (conn.execute("SELECT count(*) FROM workflow_designs").fetchone()[0]>=MAX_DESIGNS or
-            conn.execute("SELECT count(*) FROM workflow_designs WHERE tenant=? AND principal=? AND revision=?",owner).fetchone()[0]>=MAX_OWNER):
-            raise GovernanceError(429,"Workflow design capacity reached.")
-        _storage_budget(conn,payload)
-        id_=uuid4().hex
-        stamp=jobs.now()
-        conn.execute("INSERT INTO workflow_designs VALUES(?,?,?,?,?,?,1,?,?)",
-                     (id_,*owner,request.event_id,request.draft.title,stamp,stamp))
-        conn.execute("INSERT INTO workflow_versions VALUES(?,1,?,?)",(id_,payload,stamp))
-        return _version(conn,_get(conn,id_,owner),1)
-
+        return insert_prepared(conn,owner,request.event_id,request.draft,payload)
 
 def update(request):
     owner=scope()

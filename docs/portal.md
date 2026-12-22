@@ -75,3 +75,7 @@ units, measured overages and commercial statement. See [billing setup](billing.m
 V4.6 adds the optional **Editor de fluxos**, with saved versions, visual
 connections and explicit execution through the existing process worker.
 See [workflow builder](workflow-builder.md).
+
+V4.7 optionally adds **Marketplace**, an operator-curated catalog whose
+solutions install as private versioned workflows with tenant-supplied
+inputs. See [marketplace](marketplace.md).

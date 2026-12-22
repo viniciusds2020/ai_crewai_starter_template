@@ -1,0 +1,43 @@
+{
+  "slug": "resumo-documentos",
+  "version": 1,
+  "title": "Resumo de documentos extensos",
+  "summary": "Prepare uma síntese com referências às fontes autorizadas.",
+  "category": "knowledge",
+  "audience": {
+    "all_tenants": true,
+    "tenants": [],
+    "plans": []
+  },
+  "steps": [
+    {
+      "kind": "automation",
+      "id": "intake",
+      "workflow": "document_intake",
+      "next": "decision"
+    },
+    {
+      "kind": "branch",
+      "id": "decision",
+      "source": "intake",
+      "predicate": "all_ready",
+      "if_true": "agent",
+      "if_false": "review"
+    },
+    {
+      "kind": "agent",
+      "id": "agent",
+      "template": "document_summary",
+      "next": "review"
+    },
+    {
+      "kind": "approval",
+      "id": "review",
+      "next": "done"
+    },
+    {
+      "kind": "end",
+      "id": "done"
+    }
+  ]
+}

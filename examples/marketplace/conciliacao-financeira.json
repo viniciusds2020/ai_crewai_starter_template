@@ -1,0 +1,37 @@
+{
+  "slug": "conciliacao-financeira",
+  "version": 1,
+  "title": "Conciliação financeira",
+  "summary": "Compare valores em centavos e encaminhe divergências para revisão.",
+  "category": "finance",
+  "audience": {
+    "all_tenants": true,
+    "tenants": [],
+    "plans": []
+  },
+  "steps": [
+    {
+      "kind": "automation",
+      "id": "intake",
+      "workflow": "invoice_reconciliation",
+      "next": "decision"
+    },
+    {
+      "kind": "branch",
+      "id": "decision",
+      "source": "intake",
+      "predicate": "all_ready",
+      "if_true": "done",
+      "if_false": "review"
+    },
+    {
+      "kind": "approval",
+      "id": "review",
+      "next": "done"
+    },
+    {
+      "kind": "end",
+      "id": "done"
+    }
+  ]
+}

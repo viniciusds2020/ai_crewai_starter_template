@@ -1,0 +1,43 @@
+{
+  "slug": "gestao-projetos",
+  "version": 1,
+  "title": "Acompanhamento de projetos",
+  "summary": "Prepare um resumo de entregas, riscos e pendências.",
+  "category": "projects",
+  "audience": {
+    "all_tenants": true,
+    "tenants": [],
+    "plans": []
+  },
+  "steps": [
+    {
+      "kind": "automation",
+      "id": "intake",
+      "workflow": "document_intake",
+      "next": "decision"
+    },
+    {
+      "kind": "branch",
+      "id": "decision",
+      "source": "intake",
+      "predicate": "all_ready",
+      "if_true": "agent",
+      "if_false": "review"
+    },
+    {
+      "kind": "agent",
+      "id": "agent",
+      "template": "workforce_projects",
+      "next": "review"
+    },
+    {
+      "kind": "approval",
+      "id": "review",
+      "next": "done"
+    },
+    {
+      "kind": "end",
+      "id": "done"
+    }
+  ]
+}

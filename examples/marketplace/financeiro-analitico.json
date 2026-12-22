@@ -1,0 +1,43 @@
+{
+  "slug": "financeiro-analitico",
+  "version": 1,
+  "title": "Análise financeira operacional",
+  "summary": "Concilie registros e prepare uma análise financeira interna.",
+  "category": "finance",
+  "audience": {
+    "all_tenants": true,
+    "tenants": [],
+    "plans": []
+  },
+  "steps": [
+    {
+      "kind": "automation",
+      "id": "intake",
+      "workflow": "invoice_reconciliation",
+      "next": "decision"
+    },
+    {
+      "kind": "branch",
+      "id": "decision",
+      "source": "intake",
+      "predicate": "all_ready",
+      "if_true": "agent",
+      "if_false": "review"
+    },
+    {
+      "kind": "agent",
+      "id": "agent",
+      "template": "workforce_finance",
+      "next": "review"
+    },
+    {
+      "kind": "approval",
+      "id": "review",
+      "next": "done"
+    },
+    {
+      "kind": "end",
+      "id": "done"
+    }
+  ]
+}

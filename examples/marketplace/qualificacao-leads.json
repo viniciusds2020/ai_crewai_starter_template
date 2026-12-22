@@ -1,0 +1,37 @@
+{
+  "slug": "qualificacao-leads",
+  "version": 1,
+  "title": "Qualificação comercial de leads",
+  "summary": "Avalie consentimento e qualificação, sem contato externo.",
+  "category": "commercial",
+  "audience": {
+    "all_tenants": true,
+    "tenants": [],
+    "plans": []
+  },
+  "steps": [
+    {
+      "kind": "automation",
+      "id": "intake",
+      "workflow": "lead_triage",
+      "next": "decision"
+    },
+    {
+      "kind": "branch",
+      "id": "decision",
+      "source": "intake",
+      "predicate": "all_ready",
+      "if_true": "done",
+      "if_false": "review"
+    },
+    {
+      "kind": "approval",
+      "id": "review",
+      "next": "done"
+    },
+    {
+      "kind": "end",
+      "id": "done"
+    }
+  ]
+}

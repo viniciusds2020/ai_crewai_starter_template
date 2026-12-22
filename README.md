@@ -2026,3 +2026,18 @@ secondary execution runtime. Validation and save do not run agents or meter
 work; explicit saved-version execution uses the existing process worker,
 quotas and V4.5 billing. Owner and policy revision isolation is enforced
 server-side. Default off. See [workflow builder setup](docs/workflow-builder.md).
+
+## V4.7 — Agent Marketplace
+
+Optional curated marketplace for reusable CrewAI agent and automation
+blueprints. Operator publishes immutable, versioned packages and sets
+tenant/plan audience grants; customers configure their own typed inputs
+and install a private workflow version. Catalog blueprints carry topology,
+allowlisted rule/template types and metadata only, never tenant records,
+agent topics, credentials, arbitrary scripts or connector destinations.
+Installation is idempotent, transactional and does not run or charge work;
+execution uses the existing V4.6 workflow builder and V4.5 billing.
+Eleven example packages cover legal, technical, finance, commercial,
+administration, architecture, projects, marketing, quality and knowledge
+use cases. No public third-party publication or payment processing.
+See [marketplace setup](docs/marketplace.md).
