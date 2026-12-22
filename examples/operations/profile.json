@@ -1,0 +1,8 @@
+{
+  "plans": {
+    "starter": {"minimum_samples": 10, "api_success_bps": 9950, "api_p95_ms": 5000, "job_success_bps": 9500, "job_queue_p95_ms": 60000},
+    "deterministic": {"minimum_samples": 10, "api_success_bps": 9950, "api_p95_ms": 2500, "job_success_bps": 9500, "job_queue_p95_ms": 60000}
+  },
+  "readiness_success_bps": 9990,
+  "readiness_coverage_bps": 9500
+}

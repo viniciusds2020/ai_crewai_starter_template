@@ -1,5 +1,6 @@
 """Authenticated local HTTP API for the CrewAI article-generation Flow."""
 import os
+import time
 from pathlib import Path
 from secrets import compare_digest
 
@@ -8,6 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, HTMLResponse
 from fastapi.security import APIKeyHeader
+from starlette.concurrency import run_in_threadpool
 
 from .schemas import Article
 from .memory import MemorySession, MemorySessionRequest, MemoryForgotten, MemoryCapacityError, memory_store
@@ -33,6 +35,7 @@ from .automation.contracts import AutomationRequest, AutomationResult, HybridReq
 from .automation.service import run_automation, run_hybrid, AutomationError
 from .workforce import store as workforce
 from . import portal
+from .operations import service as operations
 from .iam import service as iam
 from .billing import service as billing
 from .billing.contracts import PeriodRef
@@ -60,7 +63,7 @@ _ACTIONS = {
     **{"/v1/integrations/"+suffix:"integration_review" for suffix in ("review/pending","review/preview","review/decision")},
     **{"/v1/workforce/"+suffix:"automation" for suffix in ("catalog","missions","missions/status","missions/decision")},
     "/v1/saas/plan":"saas_usage", "/v1/saas/usage":"saas_usage",
-    "/v1/llmops/usage":"saas_usage",
+    "/v1/llmops/usage":"saas_usage", "/v1/operations/report":"saas_usage",
     "/v1/billing/periods":"saas_usage", "/v1/billing/statement":"saas_usage",
     **{"/v1/workflows"+suffix:"automation" for suffix in ("","/validate","/detail","/update","/run")},
     **{"/v1/marketplace/"+suffix:"automation" for suffix in ("catalog","detail","install","installations")},
@@ -99,10 +102,12 @@ def create_app(api_key: str | None = None) -> FastAPI:
             if enabled():
                 action = _ACTIONS.get(request.url.path, "unknown")
                 if provided is None and request.headers.get("X-Portal-Session") is not None:
-                    with iam.browser_authorize(request, action):
+                    with iam.browser_authorize(request, action) as access:
+                        request.state.operational_tenant = access.tenant.id
                         yield
                 else:
-                    with authorize(provided, action):
+                    with authorize(provided, action) as access:
+                        request.state.operational_tenant = access.tenant.id
                         yield
             else:
                 if len(key) < 32 or key == "your_local_service_key_here":
@@ -115,7 +120,18 @@ def create_app(api_key: str | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def private_api_cache(request: Request, call_next):
-        response = await call_next(request)
+        track = (os.getenv("STARTER_OPERATIONAL_OBSERVABILITY") == "on"
+                 and request.url.path in _ACTIONS and request.url.path != "/v1/operations/report")
+        started = time.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+        finally:
+            tenant = getattr(request.state, "operational_tenant", None)
+            if track and tenant:
+                await run_in_threadpool(operations.observe_safely, tenant, status,
+                                        (time.perf_counter()-started)*1000)
         if request.url.path.startswith("/v1/"):
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
@@ -382,6 +398,10 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.post("/v1/billing/statement", tags=["billing"], dependencies=[Depends(require_key)])
     def billing_statement(request: PeriodRef):
         return billing.statement(request)
+
+    @app.post("/v1/operations/report", tags=["operations"], dependencies=[Depends(require_key)])
+    def operational_report(request: operations.ReportRequest):
+        return operations.report(request.days)
 
     @app.get("/v1/saas/plan", response_model=TenantPlan, tags=["saas"],
              dependencies=[Depends(require_key)])
