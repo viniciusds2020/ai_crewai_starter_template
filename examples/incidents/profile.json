@@ -1,0 +1,6 @@
+{
+  "failure_slots": 2,
+  "recovery_slots": 2,
+  "report_days": 1,
+  "routes": []
+}

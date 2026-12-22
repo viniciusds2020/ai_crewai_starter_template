@@ -87,6 +87,8 @@ def inspect_db(name, path, *, integrity=False, check_mode=True):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not SCHEMAS[name] <= tables:
             raise ValueError("State schema missing.")
+        if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_INCIDENTS") == "on" and not {"incident_monitor","incidents","incident_outbox"} <= tables:
+            raise ValueError("Incident schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_OPERATIONAL_OBSERVABILITY") == "on" and not {"operational_api_daily","operational_readiness"} <= tables:
             raise ValueError("Operational observability schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_MARKETPLACE") == "on" and not {"marketplace_releases","marketplace_installs"} <= tables:
@@ -171,6 +173,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_OPERATIONAL_OBSERVABILITY","off")!="off":
         from .operations.service import preflight as operational_preflight
         check("operational_config", operational_preflight)
+    if os.getenv("STARTER_INCIDENTS","off")!="off":
+        from .incidents.service import preflight as incident_preflight
+        check("incident_config", incident_preflight)
     from .integrations.store import validate_config
     if os.getenv("STARTER_INTEGRATIONS", "off") != "off":
         check("integration_config", validate_config)
@@ -214,7 +219,12 @@ def initialize():
     from .operations import service as operations
     if operations.active():
         operations.preflight()
+    from .incidents import service as incidents
+    if incidents.active():
+        incidents.preflight()
     with workforce.db() as conn:
+        if incidents.active():
+            incidents.init(conn)
         if operations.active():
             operations.init(conn)
         from .billing import service as billing
@@ -313,6 +323,7 @@ def backup(destination):
     with ExitStack() as stack:
         for path, suffix in ((dbs["jobs.sqlite3"], ".worker.lock"),
                              (dbs["jobs.sqlite3"], ".process-worker.lock"),
+                             (dbs["jobs.sqlite3"], ".incident-delivery.lock"),
                              (dbs["triggers.sqlite3"], ".worker.lock")):
             stack.enter_context(FileLock(str(path) + suffix, timeout=0))
         stage = Path(tempfile.mkdtemp(prefix=".backup-", dir=destination.parent))
@@ -361,6 +372,16 @@ def main(argv=None):
     commands.add_parser("preflight")
     commands.add_parser("identity-validate")
     commands.add_parser("operational-sample")
+    commands.add_parser("incident-scan")
+    commands.add_parser("incident-deliver")
+    commands.add_parser("incident-outbox")
+    iq=commands.add_parser("incident-quarantine")
+    iq.add_argument("--offline-confirmed",required=True,action="store_true")
+    for name in ("incident-list","incident-acknowledge"):
+        ip=commands.add_parser(name)
+        ip.add_argument("--scope",required=True)
+        if name=="incident-acknowledge":
+            ip.add_argument("--incident-id",required=True)
     for name in ("operational-report","operational-status"):
         op=commands.add_parser(name)
         op.add_argument("--days",type=int,choices=(1,7,30),default=7)
@@ -395,6 +416,23 @@ def main(argv=None):
             report = preflight(integrity=True)
             print(json.dumps(report, sort_keys=True))
             return 0 if report["ready"] else 2
+        if args.command.startswith("incident-"):
+            from .incidents import service as incidents
+            if args.command=="incident-scan":
+                result=incidents.scan()
+            elif args.command=="incident-deliver":
+                result=incidents.deliver()
+            elif args.command=="incident-outbox":
+                result=incidents.outbox_status()
+            elif args.command=="incident-quarantine":
+                result=incidents.quarantine()
+            elif args.command=="incident-list":
+                result=incidents.operator_list(args.scope)
+            else:
+                from .incidents.contracts import Ref
+                result=incidents.operator_ack(args.scope,Ref(incident_id=args.incident_id).incident_id)
+            print(json.dumps(result,sort_keys=True))
+            return 2 if ((args.command=="incident-deliver" and (result["uncertain"] or result["blocked"])) or (args.command=="incident-scan" and result["report_errors"])) else 0
         if args.command in ("operational-sample","operational-report","operational-status"):
             from .operations import service as operations
             if args.command=="operational-sample":

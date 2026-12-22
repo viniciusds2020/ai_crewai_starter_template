@@ -79,3 +79,11 @@ See [workflow builder](workflow-builder.md).
 V4.7 optionally adds **Marketplace**, an operator-curated catalog whose
 solutions install as private versioned workflows with tenant-supplied
 inputs. See [marketplace](marketplace.md).
+
+### V4.9 — Incidentes
+
+Tenant administrators and auditors can view the latest incidents for their
+own tenant when the optional incident engine is enabled. Only tenant admins
+can acknowledge an open incident. Recognition does not indicate recovery;
+resolution requires sufficient passing evaluations. Deployment-level incidents
+and notification destinations remain operator-only. See [incident guide](incidents.md).

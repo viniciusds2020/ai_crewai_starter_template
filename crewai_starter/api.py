@@ -36,6 +36,8 @@ from .automation.service import run_automation, run_hybrid, AutomationError
 from .workforce import store as workforce
 from . import portal
 from .operations import service as operations
+from .incidents import service as incidents
+from .incidents.contracts import Ref as IncidentRef
 from .iam import service as iam
 from .billing import service as billing
 from .billing.contracts import PeriodRef
@@ -64,6 +66,7 @@ _ACTIONS = {
     **{"/v1/workforce/"+suffix:"automation" for suffix in ("catalog","missions","missions/status","missions/decision")},
     "/v1/saas/plan":"saas_usage", "/v1/saas/usage":"saas_usage",
     "/v1/llmops/usage":"saas_usage", "/v1/operations/report":"saas_usage",
+    "/v1/incidents":"saas_usage", "/v1/incidents/acknowledge":"incident_manage",
     "/v1/billing/periods":"saas_usage", "/v1/billing/statement":"saas_usage",
     **{"/v1/workflows"+suffix:"automation" for suffix in ("","/validate","/detail","/update","/run")},
     **{"/v1/marketplace/"+suffix:"automation" for suffix in ("catalog","detail","install","installations")},
@@ -121,7 +124,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.middleware("http")
     async def private_api_cache(request: Request, call_next):
         track = (os.getenv("STARTER_OPERATIONAL_OBSERVABILITY") == "on"
-                 and request.url.path in _ACTIONS and request.url.path != "/v1/operations/report")
+                 and request.url.path in _ACTIONS and request.url.path not in ("/v1/operations/report","/v1/incidents","/v1/incidents/acknowledge"))
         started = time.perf_counter()
         status = 500
         try:
@@ -398,6 +401,14 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.post("/v1/billing/statement", tags=["billing"], dependencies=[Depends(require_key)])
     def billing_statement(request: PeriodRef):
         return billing.statement(request)
+
+    @app.get("/v1/incidents", tags=["incidents"], dependencies=[Depends(require_key)])
+    def incident_list():
+        return incidents.list_current()
+
+    @app.post("/v1/incidents/acknowledge", tags=["incidents"], dependencies=[Depends(require_key)])
+    def incident_ack(request: IncidentRef):
+        return incidents.acknowledge(request.incident_id)
 
     @app.post("/v1/operations/report", tags=["operations"], dependencies=[Depends(require_key)])
     def operational_report(request: operations.ReportRequest):

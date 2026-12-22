@@ -2050,3 +2050,12 @@ volume. The operator can collect local readiness samples with explicit coverage
 and inspect tenant reports through a trusted CLI; tenant administrators use the
 portal or authenticated report API. See [operational guide](docs/operations.md)
 for definitions, configuration, scheduling and external uptime limitations.
+
+## V4.9 — Intelligent Notifications & Incident Management
+
+Optional, deterministic SLO incident lifecycle with consecutive evaluations,
+tenant-scoped acknowledgement and recovery, operator-only readiness incidents,
+fixed runbooks and durable notification outbox for SMTP email, Slack incoming
+webhooks and configured Teams Workflows. No automatic job replay or new model
+calls. See [incident management guide](docs/incidents.md) for configuration,
+scheduler, delivery semantics and restore quarantine.

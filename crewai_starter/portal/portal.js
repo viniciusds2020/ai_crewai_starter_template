@@ -15,6 +15,7 @@ const pages = [
   ["usage", "Plano e consumo", "saas_usage", "▥"],
   ["billing", "Cobrança", "saas_usage", "¤"],
   ["operations", "Indicadores operacionais", "saas_usage", "◴"],
+  ["incidents", "Incidentes", "saas_usage", "⚑"],
   ["audit", "Auditoria", "audit", "◇"],
   ["members", "Usuários e acessos", "identity_admin", "⊞"],
 ];
@@ -209,6 +210,30 @@ const views={
       metric("Jobs sem tokens completos",num(r.jobs_with_unknown_tokens))),notice("O custo conhecido pode ser parcial. Ausência de estimativa não significa custo zero.")),
       panel("Orçamento diário LLMOps",ops?el("div","grid metrics",metric("Limite diário",money(ops.tenant_daily_budget_micro_usd/1e6,"USD")),metric("Custo observado",money(ops.known_micro_usd/1e6,"USD")),metric("Saldo conhecido",money(ops.tenant_known_remaining_micro_usd==null?null:ops.tenant_known_remaining_micro_usd/1e6,"USD"),ops.estimate_complete?"Estimativa observada":"Estimativa incompleta")):notice("Perfil de custo LLMOps não disponível.")),
       panel("Governança de consumo",details(r))));
+  },
+  async incidents(){
+    const root=el("div","section",heading("Incidentes","Acompanhe desvios operacionais do seu tenant e confirme a ciência das ocorrências."));
+    const signals={api_success_bps:"Sucesso HTTP",api_p95_ms:"Latência HTTP P95",job_success_bps:"Execução de agentes",job_queue_p95_ms:"Fila de agentes"};
+    const severity={critical:"Crítico",high:"Alto",medium:"Moderado"};
+    const states={open:"Aberto",acknowledged:"Reconhecido",resolved:"Resolvido"};
+    const runbooks={api_success_bps:"Verifique respostas 5xx, logs do serviço e dependências.",api_p95_ms:"Verifique latência, filas e tempos de resposta do provedor.",job_success_bps:"Revise falhas e configuração do provedor; não reexecute sem validação.",job_queue_p95_ms:"Verifique os heartbeats dos workers, capacidade e fila."};
+    const slotDate=slot=>slot==null?"—":new Date(slot*300000).toLocaleString("pt-BR",{timeZone:"UTC"})+" UTC";
+    const data=await optional("/v1/incidents");
+    if(!data){root.append(notice("Gestão de incidentes não habilitada ou indisponível."));show(root);return;}
+    const count=s=>data.incidents.filter(i=>i.state===s).length;
+    root.append(panel("Ocorrências recentes",grid(metric("Abertas",num(count("open"))),metric("Reconhecidas",num(count("acknowledged"))),metric("Resolvidas",num(count("resolved"))))));
+    if(!data.incidents.length)root.append(notice("Nenhum incidente registrado. Isso não garante disponibilidade externa."));
+    for(const i of data.incidents){
+      const confirm=allowed("incident_manage")&&i.state==="open"?button("Confirmar ciência",async()=>{
+        await api("/v1/incidents/acknowledge",{incident_id:i.incident_id});await render("incidents");
+      }):null;
+      root.append(panel(signals[i.signal]||i.signal,
+        el("div","task",el("div","",el("strong","",severity[i.severity]),el("small","muted",i.incident_id)),el("span","pill "+(i.state==="resolved"?"good":i.state==="open"?"bad":"warning"),states[i.state]),confirm),
+        el("p","muted","Abertura: "+slotDate(i.opened_slot)+" · Recuperação: "+slotDate(i.resolved_slot)),
+        notice(runbooks[i.signal]||i.runbook)));
+    }
+    root.append(notice("Reconhecer não encerra a ocorrência. O encerramento depende de novas avaliações na meta; sem reexecução automática."));
+    show(root);
   },
   async operations(){
     const root=el("div","section",heading("Indicadores operacionais","Desempenho do seu tenant. Metas indicativas, não SLA contratual. Períodos UTC."));
