@@ -36,6 +36,8 @@ from . import portal
 from .iam import service as iam
 from .billing import service as billing
 from .billing.contracts import PeriodRef
+from .workflows import service as workflows
+from .workflows.contracts import Draft as WorkflowDraft, Create as WorkflowCreate, Ref as WorkflowRef, Update as WorkflowUpdate, Run as WorkflowRun
 from .integrations import store as integrations
 from .integrations.contracts import Proposal, Ref as IntegrationRef, Decision as IntegrationDecision
 from .workforce.contracts import Catalog, MissionRequest, MissionRef, MissionDecision, MissionStatus, MissionList
@@ -58,6 +60,7 @@ _ACTIONS = {
     "/v1/saas/plan":"saas_usage", "/v1/saas/usage":"saas_usage",
     "/v1/llmops/usage":"saas_usage",
     "/v1/billing/periods":"saas_usage", "/v1/billing/statement":"saas_usage",
+    **{"/v1/workflows"+suffix:"automation" for suffix in ("","/validate","/detail","/update","/run")},
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
     **{"/v1/processes"+suffix:"automation" for suffix in ("","/status","/decision","/cancel")},
     **{"/v1/triggers/"+suffix:"automation" for suffix in (
@@ -329,6 +332,30 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def cancel_process(request: ProcessRef):
         return processes.cancel(request.process_id)
 
+    @app.get("/v1/workflows", tags=["workflows"], dependencies=[Depends(require_key)])
+    def workflow_list():
+        return workflows.list_designs()
+
+    @app.post("/v1/workflows/validate", tags=["workflows"], dependencies=[Depends(require_key)])
+    def workflow_validate(request: WorkflowDraft):
+        return workflows.validate(request)
+
+    @app.post("/v1/workflows", tags=["workflows"], dependencies=[Depends(require_key)], status_code=201)
+    def workflow_create(request: WorkflowCreate):
+        return workflows.create(request)
+
+    @app.post("/v1/workflows/detail", tags=["workflows"], dependencies=[Depends(require_key)])
+    def workflow_detail(request: WorkflowRef):
+        return workflows.get(request)
+
+    @app.post("/v1/workflows/update", tags=["workflows"], dependencies=[Depends(require_key)])
+    def workflow_update(request: WorkflowUpdate):
+        return workflows.update(request)
+
+    @app.post("/v1/workflows/run", tags=["workflows"], dependencies=[Depends(require_key)], status_code=202)
+    def workflow_run(request: WorkflowRun):
+        return workflows.run(request)
+
     @app.get("/v1/billing/periods", tags=["billing"], dependencies=[Depends(require_key)])
     def billing_periods():
         return billing.list_periods()
@@ -471,7 +498,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/portal/{asset_name}", include_in_schema=False)
     def client_portal_asset(asset_name: str):
         try:
-            if asset_name not in {"portal.css","portal.js"}:
+            if asset_name not in {"portal.css","portal.js","workflow.js"}:
                 raise HTTPException(404,detail="Asset unavailable.")
             return portal.asset(asset_name)
         except GovernanceError as exc:

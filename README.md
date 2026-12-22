@@ -2014,3 +2014,15 @@ shows commercial usage statements only. Operator CLI opens and closes cycles
 and reports model-cost contribution with explicit missing-cost indicators.
 No payments, taxes, NFS-e, real invoice issuance or automatic collection.
 See [billing setup](docs/billing.md).
+
+## V4.6 — Visual Workflow Builder
+
+Optional first-party Portuguese low-code editor in the SaaS portal with
+a selectable graph canvas, typed node palette and inspectors, conditional
+routes, human approvals, CrewAI agent steps, saved immutable versions and
+execution history. Designs compile into the existing forward-only
+ProcessRequest contract; no arbitrary scripts, unrestricted nodes, or
+secondary execution runtime. Validation and save do not run agents or meter
+work; explicit saved-version execution uses the existing process worker,
+quotas and V4.5 billing. Owner and policy revision isolation is enforced
+server-side. Default off. See [workflow builder setup](docs/workflow-builder.md).

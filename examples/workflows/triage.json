@@ -1,0 +1,31 @@
+{
+  "event_id": "triage-design-v1",
+  "draft": {
+    "title": "Triagem documental",
+    "steps": [
+      {
+        "kind": "automation",
+        "id": "triage",
+        "automation": {
+          "batch": {
+            "workflow": "document_intake",
+            "records": [
+              {"record_id": "synthetic-document", "category": "legal", "metadata_complete": false}
+            ]
+          }
+        },
+        "next": "condition"
+      },
+      {
+        "kind": "branch",
+        "id": "condition",
+        "source": "triage",
+        "predicate": "all_ready",
+        "if_true": "done",
+        "if_false": "review"
+      },
+      {"kind": "approval", "id": "review", "next": "done"},
+      {"kind": "end", "id": "done"}
+    ]
+  }
+}
