@@ -29,3 +29,14 @@
 .wf-validation:empty{display:none}.wf-validation ul{margin:8px 0;padding-left:24px}
 @media(max-width:1050px){.wf-editor{grid-template-columns:minmax(0,1fr)}.wf-canvas{max-height:500px}}
 @media(max-width:400px){.wf-canvas svg{margin:0}}
+
+/* V4.7 curated solution cards and category filters. */
+.market-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px}
+.market-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.market-card{display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0;box-shadow:var(--shadow)}
+.market-card h2{font-size:17px;overflow-wrap:anywhere}.market-card p{font-size:13px;overflow-wrap:anywhere}
+.market-card-head{display:flex;align-items:center;justify-content:space-between}
+.market-icon{width:43px;height:43px;display:grid;place-items:center;background:#dcefe8;color:#0c665a;border-radius:12px;font-size:24px;font-weight:700}
+.market-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;margin-top:auto}
+.market-card button{width:100%}
+@media(max-width:550px){.market-filters{grid-template-columns:1fr}.market-grid{grid-template-columns:minmax(0,1fr)}}

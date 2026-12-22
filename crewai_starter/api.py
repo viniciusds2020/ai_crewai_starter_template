@@ -36,6 +36,8 @@ from . import portal
 from .iam import service as iam
 from .billing import service as billing
 from .billing.contracts import PeriodRef
+from .marketplace import service as marketplace
+from .marketplace.contracts import Ref as MarketplaceRef, Install as MarketplaceInstall
 from .workflows import service as workflows
 from .workflows.contracts import Draft as WorkflowDraft, Create as WorkflowCreate, Ref as WorkflowRef, Update as WorkflowUpdate, Run as WorkflowRun
 from .integrations import store as integrations
@@ -61,6 +63,7 @@ _ACTIONS = {
     "/v1/llmops/usage":"saas_usage",
     "/v1/billing/periods":"saas_usage", "/v1/billing/statement":"saas_usage",
     **{"/v1/workflows"+suffix:"automation" for suffix in ("","/validate","/detail","/update","/run")},
+    **{"/v1/marketplace/"+suffix:"automation" for suffix in ("catalog","detail","install","installations")},
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
     **{"/v1/processes"+suffix:"automation" for suffix in ("","/status","/decision","/cancel")},
     **{"/v1/triggers/"+suffix:"automation" for suffix in (
@@ -332,6 +335,22 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def cancel_process(request: ProcessRef):
         return processes.cancel(request.process_id)
 
+    @app.get("/v1/marketplace/catalog", tags=["marketplace"], dependencies=[Depends(require_key)])
+    def marketplace_catalog():
+        return marketplace.catalog()
+
+    @app.post("/v1/marketplace/detail", tags=["marketplace"], dependencies=[Depends(require_key)])
+    def marketplace_detail(request: MarketplaceRef):
+        return marketplace.detail(request)
+
+    @app.post("/v1/marketplace/install", tags=["marketplace"], dependencies=[Depends(require_key)], status_code=201)
+    def marketplace_install(request: MarketplaceInstall):
+        return marketplace.install(request)
+
+    @app.get("/v1/marketplace/installations", tags=["marketplace"], dependencies=[Depends(require_key)])
+    def marketplace_installations():
+        return marketplace.installations()
+
     @app.get("/v1/workflows", tags=["workflows"], dependencies=[Depends(require_key)])
     def workflow_list():
         return workflows.list_designs()
@@ -498,7 +517,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/portal/{asset_name}", include_in_schema=False)
     def client_portal_asset(asset_name: str):
         try:
-            if asset_name not in {"portal.css","portal.js","workflow.js"}:
+            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js"}:
                 raise HTTPException(404,detail="Asset unavailable.")
             return portal.asset(asset_name)
         except GovernanceError as exc:

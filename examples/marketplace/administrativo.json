@@ -1,0 +1,37 @@
+{
+  "slug": "administrativo",
+  "version": 1,
+  "title": "Conferência administrativa",
+  "summary": "Valide registros documentais e encaminhe pendências.",
+  "category": "administration",
+  "audience": {
+    "all_tenants": true,
+    "tenants": [],
+    "plans": []
+  },
+  "steps": [
+    {
+      "kind": "automation",
+      "id": "intake",
+      "workflow": "document_intake",
+      "next": "decision"
+    },
+    {
+      "kind": "branch",
+      "id": "decision",
+      "source": "intake",
+      "predicate": "all_ready",
+      "if_true": "done",
+      "if_false": "review"
+    },
+    {
+      "kind": "approval",
+      "id": "review",
+      "next": "done"
+    },
+    {
+      "kind": "end",
+      "id": "done"
+    }
+  ]
+}
