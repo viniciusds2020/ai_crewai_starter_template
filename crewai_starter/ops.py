@@ -176,6 +176,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_INCIDENTS","off")!="off":
         from .incidents.service import preflight as incident_preflight
         check("incident_config", incident_preflight)
+    if os.getenv("STARTER_COMMAND_CENTER","off")!="off":
+        from .command_center.service import preflight as command_preflight
+        check("command_center_config", command_preflight)
     from .integrations.store import validate_config
     if os.getenv("STARTER_INTEGRATIONS", "off") != "off":
         check("integration_config", validate_config)
@@ -222,6 +225,9 @@ def initialize():
     from .incidents import service as incidents
     if incidents.active():
         incidents.preflight()
+    from .command_center import service as command_center
+    if command_center.active():
+        command_center.preflight()
     with workforce.db() as conn:
         if incidents.active():
             incidents.init(conn)
@@ -372,6 +378,8 @@ def main(argv=None):
     commands.add_parser("preflight")
     commands.add_parser("identity-validate")
     commands.add_parser("operational-sample")
+    portfolio=commands.add_parser("enterprise-portfolio")
+    portfolio.add_argument("--days",type=int,choices=(1,7,30),default=7)
     commands.add_parser("incident-scan")
     commands.add_parser("incident-deliver")
     commands.add_parser("incident-outbox")
@@ -416,6 +424,10 @@ def main(argv=None):
             report = preflight(integrity=True)
             print(json.dumps(report, sort_keys=True))
             return 0 if report["ready"] else 2
+        if args.command=="enterprise-portfolio":
+            from .command_center import service as command_center
+            print(json.dumps(command_center.portfolio(args.days),sort_keys=True))
+            return 0
         if args.command.startswith("incident-"):
             from .incidents import service as incidents
             if args.command=="incident-scan":

@@ -87,3 +87,11 @@ own tenant when the optional incident engine is enabled. Only tenant admins
 can acknowledge an open incident. Recognition does not indicate recovery;
 resolution requires sufficient passing evaluations. Deployment-level incidents
 and notification destinations remain operator-only. See [incident guide](incidents.md).
+
+### V5.0 — Central Jarvis and Catálogo de capacidades
+
+The optional [enterprise command center](enterprise-platform.md) adds an own-tenant
+executive dashboard for tenant admins/auditors, and a capability catalogue for
+authenticated identities. Portal links never grant additional API powers.
+Internal contract references and model-cost portfolio totals are operator CLI
+only. All recommendations are review prompts, not automatic executions.

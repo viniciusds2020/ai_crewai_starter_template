@@ -38,6 +38,8 @@ from . import portal
 from .operations import service as operations
 from .incidents import service as incidents
 from .incidents.contracts import Ref as IncidentRef
+from .command_center import service as command_center
+from .command_center.contracts import Period as CommandPeriod
 from .iam import service as iam
 from .billing import service as billing
 from .billing.contracts import PeriodRef
@@ -60,6 +62,7 @@ from .triggers.contracts import (ScheduleRequest, ScheduleStatus, ScheduleRef,
 _ACTIONS = {
     "/v1/articles":"generate",
     "/v1/portal/session":"identity",
+    "/v1/command-center/catalog":"identity", "/v1/command-center/dashboard":"saas_usage",
     "/v1/identity/members":"identity_admin", "/v1/identity/revoke":"identity_admin",
     **{"/v1/integrations/"+suffix:"integration_request" for suffix in ("catalog","requests","requests/status")},
     **{"/v1/integrations/"+suffix:"integration_review" for suffix in ("review/pending","review/preview","review/decision")},
@@ -124,7 +127,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.middleware("http")
     async def private_api_cache(request: Request, call_next):
         track = (os.getenv("STARTER_OPERATIONAL_OBSERVABILITY") == "on"
-                 and request.url.path in _ACTIONS and request.url.path not in ("/v1/operations/report","/v1/incidents","/v1/incidents/acknowledge"))
+                 and request.url.path in _ACTIONS and request.url.path not in ("/v1/operations/report","/v1/incidents","/v1/incidents/acknowledge","/v1/command-center/catalog","/v1/command-center/dashboard"))
         started = time.perf_counter()
         status = 500
         try:
@@ -401,6 +404,14 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.post("/v1/billing/statement", tags=["billing"], dependencies=[Depends(require_key)])
     def billing_statement(request: PeriodRef):
         return billing.statement(request)
+
+    @app.get("/v1/command-center/catalog", tags=["command-center"], dependencies=[Depends(require_key)])
+    def command_catalog():
+        return command_center.catalogue()
+
+    @app.post("/v1/command-center/dashboard", tags=["command-center"], dependencies=[Depends(require_key)])
+    def command_dashboard(request: CommandPeriod):
+        return command_center.dashboard(request.days)
 
     @app.get("/v1/incidents", tags=["incidents"], dependencies=[Depends(require_key)])
     def incident_list():

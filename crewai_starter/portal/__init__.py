@@ -36,4 +36,4 @@ def session():
     info = identity()
     if info["mode"] != "enforced":
         raise HTTPException(403, detail="Portal identity unavailable.")
-    return {"identity": info, "mode": "saas"}
+    return {"identity": info, "mode": "saas", "command_center": os.getenv("STARTER_COMMAND_CENTER","off")=="on"}

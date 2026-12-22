@@ -1,6 +1,33 @@
-# CrewAI Starter Template — v3.5
+# Data-Flow Enterprise Agentic AI Platform — V5.0
 
-A modular Python starter for building multi-agent workflows with deterministic routing using **CrewAI** and **Groq**. Created by Data-Flow LTDA.
+A modular, governed Python platform for native **CrewAI** agents, knowledge,
+deterministic workflows and digital workforce operations. Created by
+Data-Flow LTDA. Groq and private Ollama remain available in enforced mode;
+the existing OpenAI route remains limited to local mode.
+
+## V5.0 — Enterprise Command Center
+
+Jarvis remains the native mission coordinator. The optional enterprise layer
+adds a tenant executive dashboard, identity-filtered capability catalogue,
+operator-only portfolio CLI, internal contract references, explicit pilot
+attestations, existing commercial and operational metrics, and deterministic
+review recommendations. No new model calls or autonomous remediation.
+See the [platform architecture and pilot guide](docs/enterprise-platform.md).
+
+| Layer | Modules |
+| --- | --- |
+| Agent execution | Native CrewAI, Jarvis, routing, approvals |
+| Knowledge | Hybrid RAG, structured data, GraphRAG, multimodal, Agentic RAG |
+| Orchestration | Flows, queues, processes, schedules, marketplace |
+| Trust | Tenant policy, ACL, audit, IAM, integration approvals |
+| Commercial | Plans, quotas, billing statements, LLMOps |
+| Reliability | Preflight, observes SLOs, incidents and notification outbox |
+| Management | Command center, tenant dashboards and operator portfolio |
+
+V5.0 is a reference platform for staged pilots. Production deployment,
+external notifications, load and acceptance tests must be validated in the
+target environment; it does not claim high availability or legal compliance.
+
 
 ## v3.5 — Digital Workforce (Jarvis)
 

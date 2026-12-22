@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: "22"
       - run: node --check crewai_starter/portal/portal.js && node --check crewai_starter/portal/workflow.js && node --check crewai_starter/portal/marketplace.js
-      - run: node --test tests/test_workflow_ui.cjs tests/test_marketplace_ui.cjs
+      - run: node --test tests/test_workflow_ui.cjs tests/test_marketplace_ui.cjs tests/test_command_center_ui.cjs
       - run: python -m crewai_starter.evaluate
       - run: python -m crewai_starter.graph.evaluate
       - run: python -m crewai_starter.agentic.evaluate
