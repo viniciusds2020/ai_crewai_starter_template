@@ -14,6 +14,7 @@ const pages = [
   ["integrations", "Integrações", "integration_request|integration_review", "⇄"],
   ["usage", "Plano e consumo", "saas_usage", "▥"],
   ["billing", "Cobrança", "saas_usage", "¤"],
+  ["operations", "Indicadores operacionais", "saas_usage", "◴"],
   ["audit", "Auditoria", "audit", "◇"],
   ["members", "Usuários e acessos", "identity_admin", "⊞"],
 ];
@@ -208,6 +209,34 @@ const views={
       metric("Jobs sem tokens completos",num(r.jobs_with_unknown_tokens))),notice("O custo conhecido pode ser parcial. Ausência de estimativa não significa custo zero.")),
       panel("Orçamento diário LLMOps",ops?el("div","grid metrics",metric("Limite diário",money(ops.tenant_daily_budget_micro_usd/1e6,"USD")),metric("Custo observado",money(ops.known_micro_usd/1e6,"USD")),metric("Saldo conhecido",money(ops.tenant_known_remaining_micro_usd==null?null:ops.tenant_known_remaining_micro_usd/1e6,"USD"),ops.estimate_complete?"Estimativa observada":"Estimativa incompleta")):notice("Perfil de custo LLMOps não disponível.")),
       panel("Governança de consumo",details(r))));
+  },
+  async operations(){
+    const root=el("div","section",heading("Indicadores operacionais","Desempenho do seu tenant. Metas indicativas, não SLA contratual. Períodos UTC."));
+    const period=select({"1":"Hoje","7":"Últimos 7 dias","30":"Últimos 30 dias"});period.value="7";
+    const body=el("div","section");
+    const pct=n=>n==null?"Sem dados":(n/100).toLocaleString("pt-BR",{maximumFractionDigits:2})+"%";
+    const ms=n=>n==null?"Sem dados":num(n)+" ms";
+    const outcome={pass:"Na meta",fail:"Fora da meta",no_data:"Amostra insuficiente"};
+    const names={api_success_bps:"Sucesso HTTP observado",api_p95_ms:"P95 HTTP (limite superior)",job_success_bps:"Execução de agentes",job_queue_p95_ms:"P95 fila de agentes"};
+    const tally=(states)=>Object.entries(states).filter(([k,v])=>v>0).map(([k,v])=>(labels[k]||k)+": "+num(v)).join(" · ")||"Sem registros";
+    async function loadReport(){
+      const r=await api("/v1/operations/report",{days:Number(period.value)});
+      const a=r.api,j=r.jobs;
+      const table=el("table","",el("thead","",el("tr","",["Indicador","Observado","Meta","Amostras","Situação"].map(t=>el("th","",t)))),
+        el("tbody","",Object.entries(r.objectives).map(([k,o])=>{
+          const fmt=k.endsWith("_bps")?pct:ms;
+          return el("tr","",el("td","",names[k]),el("td","",k==="api_p95_ms"&&a.p95_overflow?"> 60.000 ms":fmt(o.value)),el("td","",fmt(o.target)),el("td","",num(o.samples)+" / "+num(o.minimum_samples)),el("td","",outcome[o.status]));
+        })));
+      body.replaceChildren(
+        panel("Objetivos de serviço",el("div","rows",table),notice("Sucesso HTTP exclui 4xx; o P95 inclui respostas 2xx/3xx e é estimado por faixas. Não mede uptime externo.")),
+        panel("Requisições observadas",grid(metric("2xx / 3xx",num(a.successful)),metric("4xx",num(a.client_errors)),metric("5xx",num(a.server_errors)))),
+        panel("Agentes",grid(metric("Sucesso técnico",pct(j.execution_success_bps)),metric("P95 execução",ms(j.execution_p95_ms),num(j.execution_samples)+" amostras")),notice(tally(j.states))),
+        panel("Processos e automações",grid(metric("P95 ponta a ponta",ms(r.processes.end_to_end_p95_ms),"Inclui espera e aprovação"),metric("Tentativas de automação",num(r.automation.attempts)),metric("Registros reservados",num(r.automation.records))),notice("Processos: "+tally(r.processes.states)),notice("Gatilhos: "+tally(r.triggers.states))),
+        notice("Janela desde "+r.start_utc+" · Jobs, processos e gatilhos são coortes de registros retidos. Ausência de observação não significa ausência de falha."));
+    }
+    period.addEventListener("change",()=>run(loadReport));
+    root.append(panel("Período",field("Janela UTC",period)),body);show(root);
+    await loadReport();
   },
   async billing(){
     const data=await optional("/v1/billing/periods");

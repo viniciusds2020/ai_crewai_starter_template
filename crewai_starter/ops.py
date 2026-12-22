@@ -87,6 +87,8 @@ def inspect_db(name, path, *, integrity=False, check_mode=True):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not SCHEMAS[name] <= tables:
             raise ValueError("State schema missing.")
+        if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_OPERATIONAL_OBSERVABILITY") == "on" and not {"operational_api_daily","operational_readiness"} <= tables:
+            raise ValueError("Operational observability schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_MARKETPLACE") == "on" and not {"marketplace_releases","marketplace_installs"} <= tables:
             raise ValueError("Marketplace schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_WORKFLOW_BUILDER") == "on" and not {"workflow_designs","workflow_versions","workflow_runs"} <= tables:
@@ -166,6 +168,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_MARKETPLACE","off")!="off":
         from .marketplace.service import preflight as marketplace_preflight
         check("marketplace_config", marketplace_preflight)
+    if os.getenv("STARTER_OPERATIONAL_OBSERVABILITY","off")!="off":
+        from .operations.service import preflight as operational_preflight
+        check("operational_config", operational_preflight)
     from .integrations.store import validate_config
     if os.getenv("STARTER_INTEGRATIONS", "off") != "off":
         check("integration_config", validate_config)
@@ -206,7 +211,12 @@ def initialize():
         identity_preflight()
     if required_workers():
         heartbeat_dir()
+    from .operations import service as operations
+    if operations.active():
+        operations.preflight()
     with workforce.db() as conn:
+        if operations.active():
+            operations.init(conn)
         from .billing import service as billing
         if billing.active():
             billing.pricing()
@@ -350,6 +360,12 @@ def main(argv=None):
     commands.add_parser("init")
     commands.add_parser("preflight")
     commands.add_parser("identity-validate")
+    commands.add_parser("operational-sample")
+    for name in ("operational-report","operational-status"):
+        op=commands.add_parser(name)
+        op.add_argument("--days",type=int,choices=(1,7,30),default=7)
+        if name=="operational-report":
+            op.add_argument("--tenant",required=True)
     publish=commands.add_parser("marketplace-publish")
     publish.add_argument("--file",required=True)
     retire=commands.add_parser("marketplace-retire")
@@ -379,6 +395,16 @@ def main(argv=None):
             report = preflight(integrity=True)
             print(json.dumps(report, sort_keys=True))
             return 0 if report["ready"] else 2
+        if args.command in ("operational-sample","operational-report","operational-status"):
+            from .operations import service as operations
+            if args.command=="operational-sample":
+                result=operations.sample()
+            elif args.command=="operational-report":
+                result=operations.operator_report(args.tenant,args.days)
+            else:
+                result=operations.operator_status(args.days)
+            print(json.dumps(result,sort_keys=True))
+            return 2 if args.command=="operational-sample" and not result["current_ready"] else 0
         if args.command in ("marketplace-publish","marketplace-retire"):
             from .marketplace import service as marketplace
             result=marketplace.publish_file(args.file) if args.command=="marketplace-publish" else marketplace.retire(args.slug,args.version)

@@ -2041,3 +2041,12 @@ Eleven example packages cover legal, technical, finance, commercial,
 administration, architecture, projects, marketing, quality and knowledge
 use cases. No public third-party publication or payment processing.
 See [marketplace setup](docs/marketplace.md).
+
+## V4.8 — SLA & Operational Observability
+
+Optional tenant-scoped service objectives, observed HTTP success and latency,
+agent/queue metrics, retained process/trigger outcomes and reserved automation
+volume. The operator can collect local readiness samples with explicit coverage
+and inspect tenant reports through a trusted CLI; tenant administrators use the
+portal or authenticated report API. See [operational guide](docs/operations.md)
+for definitions, configuration, scheduling and external uptime limitations.
