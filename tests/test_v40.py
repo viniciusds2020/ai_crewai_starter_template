@@ -38,7 +38,7 @@ class ProductionTests(unittest.TestCase):
         self.client = TestClient(create_app(KEY))
 
     def test_readiness_requires_initialized_private_state(self):
-        self.assertEqual(self.client.get("/health").json()["version"], "4.5.0")
+        self.assertEqual(self.client.get("/health").json()["version"], "4.6.0")
         self.assertEqual(self.client.get("/ready").status_code, 503)
         self.assertEqual(self.client.get("/ready").json(), {"status": "not_ready"})
         ops.initialize()

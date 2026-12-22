@@ -87,6 +87,8 @@ def inspect_db(name, path, *, integrity=False, check_mode=True):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not SCHEMAS[name] <= tables:
             raise ValueError("State schema missing.")
+        if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_WORKFLOW_BUILDER") == "on" and not {"workflow_designs","workflow_versions","workflow_runs"} <= tables:
+            raise ValueError("Workflow schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_BILLING") == "on" and not {"billing_periods","billing_job_costs"} <= tables:
             raise ValueError("Billing schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_INTEGRATIONS") == "on" and "integration_requests" not in tables:
@@ -156,6 +158,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_BILLING","off")!="off":
         from .billing.service import preflight as billing_preflight
         check("billing_config", billing_preflight)
+    if os.getenv("STARTER_WORKFLOW_BUILDER","off")!="off":
+        from .workflows.service import preflight as workflow_preflight
+        check("workflow_config", workflow_preflight)
     from .integrations.store import validate_config
     if os.getenv("STARTER_INTEGRATIONS", "off") != "off":
         check("integration_config", validate_config)
@@ -201,6 +206,9 @@ def initialize():
         if billing.active():
             billing.pricing()
             billing.init(conn)
+        from .workflows import service as workflows
+        if workflows.active():
+            workflows.init(conn)
     with triggers.db():
         pass
     if integrations.active():

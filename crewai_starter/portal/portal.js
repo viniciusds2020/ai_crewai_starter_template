@@ -2,13 +2,14 @@
 // The browser is a client, never an authorization boundary. Keys live only in RAM.
 const $ = id => document.getElementById(id);
 const view = $("view"), nav = $("nav"), message = $("message");
-let session = null, busy = false, current = "overview", ssoAvailable = false;
+let session = null, busy = false, current = "overview", ssoAvailable = false, workflowDirty = null;
 const pages = [
   ["overview", "Visão geral", null, "◫"],
   ["missions", "Equipe e missões", "automation", "◎"],
   ["jobs", "Fila de agentes", "generate", "≋"],
   ["automations", "Automações", "automation", "↯"],
   ["processes", "Processos e agendas", "automation", "▤"],
+  ["builder", "Editor de fluxos", "automation", "⌘"],
   ["integrations", "Integrações", "integration_request|integration_review", "⇄"],
   ["usage", "Plano e consumo", "saas_usage", "▥"],
   ["billing", "Cobrança", "saas_usage", "¤"],
@@ -64,7 +65,7 @@ function listing(items,idKey,caption,open) {
 }
 function disconnect(reason="") {
   if(session) { session.controller.abort();session.key=""; }
-  session=null;busy=false;view.replaceChildren();nav.replaceChildren();message.textContent="";
+  session=null;busy=false;workflowDirty=null;view.replaceChildren();nav.replaceChildren();message.textContent="";
   $("tenant-name").textContent="";$("principal-name").textContent="";$("principal-role").textContent="";
   $("workspace").hidden=true;$("login").hidden=false;$("access-key").value="";
   $("login-error").textContent=reason;$("connect").disabled=false;$("refresh").disabled=false;view.inert=false;
@@ -94,10 +95,13 @@ function detail(title,value,back,...buttons) {
 }
 async function render(id) {
   const page=pages.find(p=>p[0]===id); if(!page||!allowed(page[2]))return;
+  if(workflowDirty?.()&&!confirm("Descartar alterações não salvas do fluxo?"))return;
+  workflowDirty=null;
   current=id;$("breadcrumb").textContent=page[1];for(const n of nav.children) n.setAttribute("aria-current",n.dataset.page===id?"page":"false");
   show(notice("Carregando…")); await views[id]();
 }
 const views={
+  async builder(){await workflowBuilder();},
   async overview(){
     const identity=session.identity;
     const tasks=await Promise.all([
@@ -331,6 +335,7 @@ $("logout").addEventListener("click",async()=>{
   finally{$("logout").disabled=false;}
 });
 $("refresh").addEventListener("click",()=>run(()=>render(current)));
+window.addEventListener("beforeunload",e=>{if(workflowDirty?.()){e.preventDefault();e.returnValue="";}});
 window.addEventListener("pagehide",()=>disconnect());
 window.addEventListener("pageshow",e=>{if(e.persisted)window.location.reload();});
 (async()=>{

@@ -71,3 +71,7 @@ See [identity setup](identity.md).
 
 V4.5 optionally adds a **Cobrança** view for each tenant with fee, included
 units, measured overages and commercial statement. See [billing setup](billing.md).
+
+V4.6 adds the optional **Editor de fluxos**, with saved versions, visual
+connections and explicit execution through the existing process worker.
+See [workflow builder](workflow-builder.md).

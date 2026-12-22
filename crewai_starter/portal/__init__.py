@@ -14,7 +14,7 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
 }
-ASSETS = {"index.html": "text/html", "portal.css": "text/css", "portal.js": "text/javascript"}
+ASSETS = {"index.html": "text/html", "portal.css": "text/css", "portal.js": "text/javascript", "workflow.js": "text/javascript"}
 
 
 def available():
