@@ -68,3 +68,6 @@ V4.4 optionally adds corporate SSO, a tenant member directory and browser
 session revocation. The key-based path described above remains available;
 SSO uses an HttpOnly session cookie instead of a browser-held principal key.
 See [identity setup](identity.md).
+
+V4.5 optionally adds a **Cobrança** view for each tenant with fee, included
+units, measured overages and commercial statement. See [billing setup](billing.md).

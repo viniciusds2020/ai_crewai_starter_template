@@ -87,6 +87,8 @@ def inspect_db(name, path, *, integrity=False, check_mode=True):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not SCHEMAS[name] <= tables:
             raise ValueError("State schema missing.")
+        if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_BILLING") == "on" and not {"billing_periods","billing_job_costs"} <= tables:
+            raise ValueError("Billing schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_INTEGRATIONS") == "on" and "integration_requests" not in tables:
             raise ValueError("Integration schema missing.")
         if check_mode and name != "audit.sqlite3":
@@ -151,6 +153,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_IDENTITY","off")!="off":
         from .iam.service import preflight as identity_preflight
         check("identity_config", identity_preflight)
+    if os.getenv("STARTER_BILLING","off")!="off":
+        from .billing.service import preflight as billing_preflight
+        check("billing_config", billing_preflight)
     from .integrations.store import validate_config
     if os.getenv("STARTER_INTEGRATIONS", "off") != "off":
         check("integration_config", validate_config)
@@ -191,8 +196,11 @@ def initialize():
         identity_preflight()
     if required_workers():
         heartbeat_dir()
-    with workforce.db():
-        pass
+    with workforce.db() as conn:
+        from .billing import service as billing
+        if billing.active():
+            billing.pricing()
+            billing.init(conn)
     with triggers.db():
         pass
     if integrations.active():
@@ -326,6 +334,10 @@ def main(argv=None):
     commands.add_parser("init")
     commands.add_parser("preflight")
     commands.add_parser("identity-validate")
+    for operation in ("billing-open","billing-close","billing-report"):
+        bp=commands.add_parser(operation)
+        bp.add_argument("--tenant",required=True)
+        bp.add_argument("--period",required=True)
     onboard=commands.add_parser("identity-onboard")
     onboard.add_argument("--tenant", required=True)
     onboard.add_argument("--principal", required=True)
@@ -346,7 +358,13 @@ def main(argv=None):
             report = preflight(integrity=True)
             print(json.dumps(report, sort_keys=True))
             return 0 if report["ready"] else 2
-        if args.command == "identity-onboard":
+        if args.command in ("billing-open","billing-close","billing-report"):
+            from .billing import service as billing
+            operation={"billing-open":billing.open_period,"billing-close":billing.close_period,"billing-report":billing.operator_report}[args.command]
+            report=operation(args.tenant,args.period)
+            print(json.dumps(report,sort_keys=True))
+            return 0
+        elif args.command == "identity-onboard":
             from .iam.service import onboard
             onboard(tenant=args.tenant,principal=args.principal,subject=args.subject)
         elif args.command == "identity-validate":

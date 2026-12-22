@@ -64,6 +64,8 @@ def execute(row,token_limit):
     b=None
     with collect_usage() as totals:
         try:
+            if row.get("billing_ineligible"):
+                raise GovernanceError(403,"Job was ineligible at billing claim.")
             with job_authorization(row), worker_model_scope():
                 token_limit=effective_token_limit(token_limit)
                 settings=Settings.from_env()

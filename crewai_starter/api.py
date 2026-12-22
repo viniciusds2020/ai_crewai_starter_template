@@ -34,6 +34,8 @@ from .automation.service import run_automation, run_hybrid, AutomationError
 from .workforce import store as workforce
 from . import portal
 from .iam import service as iam
+from .billing import service as billing
+from .billing.contracts import PeriodRef
 from .integrations import store as integrations
 from .integrations.contracts import Proposal, Ref as IntegrationRef, Decision as IntegrationDecision
 from .workforce.contracts import Catalog, MissionRequest, MissionRef, MissionDecision, MissionStatus, MissionList
@@ -55,6 +57,7 @@ _ACTIONS = {
     **{"/v1/workforce/"+suffix:"automation" for suffix in ("catalog","missions","missions/status","missions/decision")},
     "/v1/saas/plan":"saas_usage", "/v1/saas/usage":"saas_usage",
     "/v1/llmops/usage":"saas_usage",
+    "/v1/billing/periods":"saas_usage", "/v1/billing/statement":"saas_usage",
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
     **{"/v1/processes"+suffix:"automation" for suffix in ("","/status","/decision","/cancel")},
     **{"/v1/triggers/"+suffix:"automation" for suffix in (
@@ -325,6 +328,14 @@ def create_app(api_key: str | None = None) -> FastAPI:
               tags=["processes"], dependencies=[Depends(require_key)])
     def cancel_process(request: ProcessRef):
         return processes.cancel(request.process_id)
+
+    @app.get("/v1/billing/periods", tags=["billing"], dependencies=[Depends(require_key)])
+    def billing_periods():
+        return billing.list_periods()
+
+    @app.post("/v1/billing/statement", tags=["billing"], dependencies=[Depends(require_key)])
+    def billing_statement(request: PeriodRef):
+        return billing.statement(request)
 
     @app.get("/v1/saas/plan", response_model=TenantPlan, tags=["saas"],
              dependencies=[Depends(require_key)])
