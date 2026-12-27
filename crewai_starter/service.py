@@ -13,7 +13,7 @@ from .routing import ProfileSelector
 
 from .workforce.catalog import Specialty
 
-VERSION = "5.1.0"
+VERSION = "5.2.0"
 ErrorCode = Literal["forbidden", "configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
     "forbidden": "Operation not permitted by governance policy.",
@@ -58,12 +58,12 @@ class ServiceError(RuntimeError):
         super().__init__(_MESSAGES[code])
 
 
-def _run_flow(request: ArticleRequest) -> Article:
+def _run_flow(request: ArticleRequest, *, custom_agent=None) -> Article:
     # Lazy import avoids CrewAI initialization during health checks and MCP startup.
     from .flow import FlowExecutionError, run_article_flow
 
     try:
-        kwargs = {}
+        kwargs = {'custom_agent':custom_agent} if custom_agent is not None else {}
         if request.use_knowledge:
             kwargs["use_knowledge"] = True
             if request.knowledge_profile is not None:
@@ -88,7 +88,7 @@ def _run_flow(request: ArticleRequest) -> Article:
         raise ServiceError(exc.code) from None
 
 
-def generate_article(request: ArticleRequest) -> Article:
+def generate_article(request: ArticleRequest, *, custom_agent=None) -> Article:
     """Shared synchronous, bounded service; callers run it outside async event loops."""
     access = assert_action("generate")
     from .saas.limits import require_metered_model
@@ -99,7 +99,7 @@ def generate_article(request: ArticleRequest) -> Article:
         raise ServiceError("busy")
     try:
         try:
-            result = _run_flow(request)
+            result = _run_flow(request,custom_agent=custom_agent) if custom_agent is not None else _run_flow(request)
             if not isinstance(result, Article):
                 raise ServiceError("invalid_article")
             validated = Article.model_validate(result.model_dump())

@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..schemas import Article
 from ..service import ArticleRequest
 from ..workforce.catalog import SPECIALISTS
+from ..agent_studio.contracts import AgentRef
 
 Template = Literal["knowledge_briefing","legal_research","technical_runbook","enterprise_analysis","document_summary",
                    "workforce_commercial","workforce_finance","workforce_administration",
@@ -26,6 +27,7 @@ class Contract(BaseModel):
 class JobRequest(Contract):
     template: Template = "knowledge_briefing"
     topic: str = Field(min_length=1,max_length=500)
+    agent: AgentRef | None = Field(default=None,exclude_if=lambda value:value is None)
 
     def article_request(self):
         profile,strategy=TEMPLATES[self.template]
@@ -62,6 +64,7 @@ class Usage(Contract):
 class JobStatus(JobRef):
     template: Template
     status: Status
+    agent: AgentRef | None = Field(default=None,exclude_if=lambda value:value is None)
     model_route: str
     created_at: str
     updated_at: str

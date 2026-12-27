@@ -1,5 +1,6 @@
 """Single-host SQLite queue. Operation-level transactions, owner and policy revision checks."""
 import os
+import json
 import sqlite3
 import stat
 from contextlib import contextmanager
@@ -82,6 +83,7 @@ def _event(conn,id,status):
 
 def _status(row):
     return JobStatus(job_id=row["id"],template=row["template"],status=row["status"],
+                     agent=json.loads(row["request"]).get("agent"),
                      model_route=row["route"],created_at=row["created"],updated_at=row["updated"],
                      error_code=row["error"],usage=Usage.model_validate_json(row["usage"]) if row["usage"] else None)
 
@@ -100,10 +102,13 @@ def prepare_submission(request: JobRequest):
     return owner, Settings.from_env().admission_route
 
 
-def insert_prepared(conn, request: JobRequest, owner, route):
+def insert_prepared(conn, request: JobRequest, owner, route, *, allow_agent_draft=False):
     """Internal atomic admission; caller must have prepared in generate context."""
     if _owner()!=owner:
         raise JobError(403,"Job authorization changed.")
+    if request.agent:
+        from ..agent_studio import service as studio
+        studio.resolve(conn,request.agent,request.template,owner,allow_draft=allow_agent_draft)
     if conn.execute("SELECT count(*) FROM jobs").fetchone()[0]>=MAX_JOBS:
         raise JobError(429,"Queue capacity reached; rotate terminal jobs offline.")
     limits.job_admission(conn,owner[0])

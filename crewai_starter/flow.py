@@ -15,6 +15,7 @@ from .chunking import Strategy
 from .routing import ProfileSelector
 from .settings import ConfigurationError
 from .workforce.catalog import Specialty
+from .agent_studio.contracts import AgentSpec
 from .observability import observe, traced_flow
 
 # Set privacy defaults before importing the CrewAI runtime.
@@ -33,6 +34,7 @@ class ArticleFlowState(BaseModel):
     config_dir: Path = DEFAULT_CONFIG_DIR
     verbose: bool = False
     specialty: Specialty | None = None
+    custom_agent: AgentSpec | None = None
     max_attempts: int = Field(default=2, ge=1, le=3)
     require_sources: bool = False
     retrieval: RetrievalContext | None = None
@@ -71,6 +73,8 @@ class ArticleFlow(Flow[ArticleFlowState]):
             kwargs = {"verbose": self.state.verbose, "config_dir": self.state.config_dir}
             if self.state.specialty is not None:
                 kwargs["specialty"] = self.state.specialty
+            if self.state.custom_agent is not None:
+                kwargs["custom_agent"] = self.state.custom_agent
             if self.state.retrieval is not None:
                 kwargs["retrieval"] = self.state.retrieval
             with observe("crew-attempt", **{"starter.attempt": self.state.attempts, "langfuse.observation.type": "chain"}) as metrics:
@@ -139,7 +143,7 @@ def run_article_flow(
     max_attempts: int = 2, require_sources: bool = False,
     use_knowledge: bool = False, memory_notes: list[MemoryNote] | None = None,
     knowledge_profile: ProfileSelector | None = None, knowledge_strategy: Strategy = "search",
-    specialty: Specialty | None = None,
+    specialty: Specialty | None = None, custom_agent: AgentSpec | None = None,
 ) -> Article:
     """Run a fresh flow; only a successfully validated article may be exported."""
     from .governance.policy import assert_action, screen_model, GovernanceError
@@ -150,6 +154,10 @@ def run_article_flow(
         if not use_knowledge or memory_notes is not None or verbose:
             raise GovernanceError(403, "Governed generation requires knowledge mode, without memory or verbose logging.")
         screen_model(topic)
+    if custom_agent is not None:
+        if not access or not use_knowledge or not require_sources or memory_notes is not None or config_dir!=DEFAULT_CONFIG_DIR:
+            raise ConfigurationError('Custom agents require governed sourced knowledge.')
+        screen_model(custom_agent.model_dump_json(),*custom_agent.model_dump().values())
     if specialty is not None and (not use_knowledge or not require_sources or memory_notes is not None or config_dir!=DEFAULT_CONFIG_DIR):
         raise ConfigurationError("Specialist drafts require trusted sourced knowledge without memory.")
     if not use_knowledge and (knowledge_profile is not None or knowledge_strategy != "search"):
@@ -161,7 +169,7 @@ def run_article_flow(
     try:
         state = ArticleFlowState(
             topic=topic.strip(), config_dir=config_dir, verbose=verbose, specialty=specialty,
-            max_attempts=max_attempts, require_sources=require_sources,
+            max_attempts=max_attempts, require_sources=require_sources,custom_agent=custom_agent,
         )
     except ValidationError:
         raise ConfigurationError("Max attempts must be between 1 and 3.") from None

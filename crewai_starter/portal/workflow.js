@@ -209,7 +209,10 @@ function wfEditor(data=null,initial=null){
     const fields=[];
     if(s.kind==="automation")fields.push(automationInspector(s));
     if(s.kind==="agent"){
-      fields.push(bindSelect("Trabalho",templates,s.job.template,v=>s.job.template=v));
+      if(s.job.agent){
+        fields.push(notice("Agente personalizado · versão "+s.job.agent.version+" · "+s.job.agent.agent_id));
+        fields.push(localButton("Usar modelo nativo em vez do agente personalizado",()=>{if(confirm("Remover a referência personalizada desta etapa?")){delete s.job.agent;changed();renderInspector();}}));
+      }else fields.push(bindSelect("Trabalho",templates,s.job.template,v=>s.job.template=v));
       const t=textarea();t.value=s.job.topic;t.addEventListener("input",()=>{s.job.topic=t.value;changed();});fields.push(field("Assunto do agente",t));
       fields.push(notice("A saída do agente requer revisão antes de liberar a próxima etapa."));
     }

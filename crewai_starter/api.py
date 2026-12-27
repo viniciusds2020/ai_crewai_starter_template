@@ -46,6 +46,8 @@ from .billing.contracts import PeriodRef
 from .marketplace import service as marketplace
 from .marketplace.contracts import Ref as MarketplaceRef, Install as MarketplaceInstall
 from .workflows import service as workflows
+from .agent_studio import service as agent_studio
+from .agent_studio.contracts import AgentSpec, AgentRef, Create as AgentCreate, Update as AgentUpdate, Detail as AgentDetail, TestRun as AgentTestRun
 from .workflows.contracts import Draft as WorkflowDraft, Create as WorkflowCreate, Ref as WorkflowRef, Update as WorkflowUpdate, Run as WorkflowRun
 from .integrations import store as integrations
 from .integrations.contracts import Proposal, Ref as IntegrationRef, Decision as IntegrationDecision
@@ -71,6 +73,7 @@ _ACTIONS = {
     "/v1/llmops/usage":"saas_usage", "/v1/operations/report":"saas_usage",
     "/v1/incidents":"saas_usage", "/v1/incidents/acknowledge":"incident_manage",
     "/v1/billing/periods":"saas_usage", "/v1/billing/statement":"saas_usage",
+    **{"/v1/agent-studio"+suffix:"generate" for suffix in ("","/validate","/detail","/update","/publish","/test")},
     **{"/v1/workflows"+suffix:"automation" for suffix in ("","/validate","/detail","/update","/run")},
     **{"/v1/marketplace/"+suffix:"automation" for suffix in ("catalog","detail","install","installations")},
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
@@ -373,6 +376,34 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def marketplace_installations():
         return marketplace.installations()
 
+    @app.get("/v1/agent-studio",tags=["agent-studio"],dependencies=[Depends(require_key)])
+    def agents_list():
+        return agent_studio.list_agents()
+
+    @app.post("/v1/agent-studio/validate",tags=["agent-studio"],dependencies=[Depends(require_key)])
+    def agents_validate(request:AgentSpec):
+        return agent_studio.validate(request)
+
+    @app.post("/v1/agent-studio",tags=["agent-studio"],dependencies=[Depends(require_key)],status_code=201)
+    def agents_create(request:AgentCreate):
+        return agent_studio.create(request)
+
+    @app.post("/v1/agent-studio/detail",tags=["agent-studio"],dependencies=[Depends(require_key)])
+    def agents_detail(request:AgentDetail):
+        return agent_studio.detail(request)
+
+    @app.post("/v1/agent-studio/update",tags=["agent-studio"],dependencies=[Depends(require_key)])
+    def agents_update(request:AgentUpdate):
+        return agent_studio.update(request)
+
+    @app.post("/v1/agent-studio/publish",tags=["agent-studio"],dependencies=[Depends(require_key)])
+    def agents_publish(request:AgentRef):
+        return agent_studio.publish(request)
+
+    @app.post("/v1/agent-studio/test",tags=["agent-studio"],dependencies=[Depends(require_key)],status_code=202)
+    def agents_test(request:AgentTestRun):
+        return agent_studio.test_run(request)
+
     @app.get("/v1/workflows", tags=["workflows"], dependencies=[Depends(require_key)])
     def workflow_list():
         return workflows.list_designs()
@@ -559,7 +590,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/portal/{asset_name}", include_in_schema=False)
     def client_portal_asset(asset_name: str):
         try:
-            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js"}:
+            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js"}:
                 raise HTTPException(404,detail="Asset unavailable.")
             return portal.asset(asset_name)
         except GovernanceError as exc:

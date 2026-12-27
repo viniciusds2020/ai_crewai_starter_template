@@ -77,8 +77,12 @@ def execute(row,token_limit):
                     if b:
                         b.check()
                     request=JobRequest.model_validate_json(row["request"])
+                    options={}
+                    if request.agent:
+                        from ..agent_studio import service as studio
+                        options['custom_agent']=studio.for_worker(request,row)
                     attempted=True
-                    article=generate_article(request.article_request())
+                    article=generate_article(request.article_request(),**options)
                     if not article.knowledge_sources:
                         raise ConfigurationError("Knowledge citation required.")
                     screen_model(article.model_dump_json())
@@ -94,7 +98,7 @@ def execute(row,token_limit):
                                 totals["incomplete"]+=1
                             b.check()
                         before_review=totals["reports"]
-                        result=Draft(job_id=row["id"],article=article,review=review(request.topic,article,settings))
+                        result=Draft(job_id=row["id"],article=article,review=review(request.topic,article,settings,**options))
                         if b and totals["reports"]==before_review:
                             totals["incomplete"]+=1
         except GovernanceError:
