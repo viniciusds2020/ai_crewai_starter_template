@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from crewai_starter.api import create_app
+from crewai_starter.service import VERSION
 from crewai_starter import ops
 from crewai_starter.settings import Settings, ConfigurationError, build_llm
 from crewai_starter.platform import store, worker
@@ -38,7 +39,7 @@ class ProductionTests(unittest.TestCase):
         self.client = TestClient(create_app(KEY))
 
     def test_readiness_requires_initialized_private_state(self):
-        self.assertEqual(self.client.get("/health").json()["version"], "5.0.0")
+        self.assertEqual(self.client.get("/health").json()["version"], VERSION)
         self.assertEqual(self.client.get("/ready").status_code, 503)
         self.assertEqual(self.client.get("/ready").json(), {"status": "not_ready"})
         ops.initialize()

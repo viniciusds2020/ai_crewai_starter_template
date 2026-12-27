@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from crewai_starter.api import create_app
 from crewai_starter.schemas import Article
-from crewai_starter.service import ArticleRequest, ServiceError
+from crewai_starter.service import ArticleRequest, ServiceError, VERSION
 
 KEY = "test-local-api-key-not-real-" + "x" * 16
 HEADERS = {"X-API-Key": KEY}
@@ -21,7 +21,7 @@ class APITests(unittest.TestCase):
     def test_health_without_auth(self):
         response = self.client.get("/health")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"status": "ok", "version": "5.0.0"})
+        self.assertEqual(response.json(), {"status": "ok", "version": VERSION})
 
     @patch("crewai_starter.api.generate_article")
     def test_requires_valid_service_key(self, generate):
