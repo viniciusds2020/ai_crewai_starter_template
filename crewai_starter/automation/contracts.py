@@ -85,6 +85,11 @@ class HybridRequest(Strict):
     # Explicit, caller-authored topic. Never populated from record IDs or values.
     review_job: JobRequest
 
+    @model_validator(mode='after')
+    def advisory_job(self):
+        if self.review_job.template=='workflow_design':raise ValueError('Planning jobs cannot be used as advisory jobs.')
+        return self
+
 
 class HybridResult(Strict):
     automation: AutomationResult

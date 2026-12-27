@@ -9,7 +9,7 @@ from ..settings import Settings,ConfigurationError
 from ..service import generate_article,ServiceError
 from ..observability import collect_usage
 from ..llmops import budget
-from .contracts import JobRequest,Draft,Usage
+from .contracts import JobRequest,Draft,PlanningDraft,Usage
 from .supervisor import review
 from . import store
 from ..saas.limits import worker_model_scope, effective_token_limit
@@ -61,6 +61,7 @@ def execute(row,token_limit):
     result,error=None,None
     profile=None
     attempted=False
+    minimum_reports=2
     b=None
     with collect_usage() as totals:
         try:
@@ -77,30 +78,41 @@ def execute(row,token_limit):
                     if b:
                         b.check()
                     request=JobRequest.model_validate_json(row["request"])
-                    options={}
-                    if request.agent:
-                        from ..agent_studio import service as studio
-                        options['custom_agent']=studio.for_worker(request,row)
-                    attempted=True
-                    article=generate_article(request.article_request(),**options)
-                    if not article.knowledge_sources:
-                        raise ConfigurationError("Knowledge citation required.")
-                    screen_model(article.model_dump_json())
-                    if enabled() and read_policy()[1]!=row["revision"]:
-                        raise GovernanceError(403,"Job authorization changed.")
-                    first=usage(totals)
-                    if token_limit and (first.total_tokens is None or first.total_tokens>token_limit):
-                        error="token_budget"
+                    if request.template=="workflow_design":
+                        from ..designer import service as designer
+                        from ..designer.planner import generate_intent
+                        designer.assert_worker(row)
+                        minimum_reports=1
+                        attempted=True
+                        proposal=generate_intent(request.topic,settings)
+                        if enabled() and read_policy()[1]!=row["revision"]:
+                            raise GovernanceError(403,"Job authorization changed.")
+                        result=PlanningDraft(job_id=row["id"],proposal=proposal)
                     else:
-                        if b:
-                            # A successful article must have a provider usage report.
-                            if not totals["reports"]:
+                        options={}
+                        if request.agent:
+                            from ..agent_studio import service as studio
+                            options['custom_agent']=studio.for_worker(request,row)
+                        attempted=True
+                        article=generate_article(request.article_request(),**options)
+                        if not article.knowledge_sources:
+                            raise ConfigurationError("Knowledge citation required.")
+                        screen_model(article.model_dump_json())
+                        if enabled() and read_policy()[1]!=row["revision"]:
+                            raise GovernanceError(403,"Job authorization changed.")
+                        first=usage(totals)
+                        if token_limit and (first.total_tokens is None or first.total_tokens>token_limit):
+                            error="token_budget"
+                        else:
+                            if b:
+                                # A successful article must have a provider usage report.
+                                if not totals["reports"]:
+                                    totals["incomplete"]+=1
+                                b.check()
+                            before_review=totals["reports"]
+                            result=Draft(job_id=row["id"],article=article,review=review(request.topic,article,settings,**options))
+                            if b and totals["reports"]==before_review:
                                 totals["incomplete"]+=1
-                            b.check()
-                        before_review=totals["reports"]
-                        result=Draft(job_id=row["id"],article=article,review=review(request.topic,article,settings,**options))
-                        if b and totals["reports"]==before_review:
-                            totals["incomplete"]+=1
         except GovernanceError:
             error="authorization_changed"
         except ServiceError as exc:
@@ -109,7 +121,7 @@ def execute(row,token_limit):
             error="configuration"
         except Exception:
             error="execution"
-    if result and totals["reports"]<2:
+    if result and totals["reports"]<minimum_reports:
         totals["incomplete"]+=1
     observed=usage(totals)
     if token_limit and not error and (observed.total_tokens is None or observed.total_tokens>token_limit):

@@ -71,6 +71,8 @@ def prepare_submission(request,conn=None):
     access=assert_action("automation")
     for step in request.steps:
         if isinstance(step,AgentStep):
+            if step.job.template=='workflow_design':
+                raise GovernanceError(422,'Planning jobs cannot be process steps.')
             if access and ("generate" not in access.capabilities or not access.tenant.allow_model_processing):
                 raise GovernanceError(403,"Agent processing not permitted.")
             screen_model(step.job.topic)
