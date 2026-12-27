@@ -6,7 +6,7 @@ const studioKinds={
   hybrid:{title:"Processo agentico",description:"Combine uma regra de negócio, condição, agente CrewAI e aprovação.",icon:"◇"}
 };
 
-function studioDraft(kind,title,automation,template,topic,canGenerate){
+function studioDraft(kind,title,automation,template,topic,canGenerate,agent=null){
   if(!Object.hasOwn(studioKinds,kind))throw new Error("Tipo de serviço inválido.");
   if(!title.trim()||title.trim().length>120)throw new Error("Informe um nome de serviço válido.");
   if(!automation?.batch||!Object.hasOwn(workflows,automation.batch.workflow))throw new Error("Selecione uma regra de negócio.");
@@ -18,7 +18,7 @@ function studioDraft(kind,title,automation,template,topic,canGenerate){
     {kind:"automation",id:"intake",automation:wfCopy(automation),next:"decision"},
     {kind:"branch",id:"decision",source:"intake",predicate:"all_ready",if_true:kind==="automation"?"done":"agent",if_false:"review"}
   ];
-  if(kind!=="automation")steps.push({kind:"agent",id:"agent",job:{template,topic:topic.trim()},next:"review"});
+  if(kind!=="automation")steps.push({kind:"agent",id:"agent",job:{template,topic:topic.trim(),...(agent?{agent}: {})},next:"review"});
   steps.push({kind:"approval",id:"review",next:"done"},{kind:"end",id:"done"});
   const draft={title:title.trim(),steps};
   const errors=wfErrors(draft);
@@ -56,16 +56,23 @@ async function serviceStudio(){
     el("div","actions",button("Abrir Marketplace",()=>render("marketplace")),button("Editor avançado",()=>render("builder")))));
 }
 
-function studioWizard(kind){
+async function studioWizard(kind){
   if(!Object.hasOwn(studioKinds,kind)||(kind!=="automation"&&!allowed("generate")))return;
   const title=input("text","",{required:true,maxLength:120});
   const automation=automationFields(kind==="agent"?{document_intake:workflows.document_intake}:workflows);
-  const template=select(templates),topic=textarea(),status=el("div","wf-validation"),preview=el("ol","studio-plan");
+  const profiles=kind!=="automation"&&session.agentStudio?await optional("/v1/agent-studio"):null;
+  const published=(profiles?.agents||[]).filter(a=>a.published_version);
+  const choices={...templates,...Object.fromEntries(published.map(a=>["custom_"+a.agent_id,a.published_title+" (personalizado v"+a.published_version+")"]))};
+  const template=select(choices),topic=textarea(),status=el("div","wf-validation"),preview=el("ol","studio-plan");
   const event=uuid();
   // Keep the same event and identical payload after a lost create response.
   let submitted=null,dirty=true;
   workflowDirty=()=>dirty;
-  const read=()=>studioDraft(kind,title.value,automation.read(),template.value,topic.value,allowed("generate"));
+  const read=()=>{
+    const custom=published.find(a=>"custom_"+a.agent_id===template.value);
+    return studioDraft(kind,title.value,automation.read(),custom?custom.published_template:template.value,topic.value,allowed("generate"),
+      custom?{agent_id:custom.agent_id,version:custom.published_version}:null);
+  };
   const agentFields=kind==="automation"?[]:[field("Especialidade do agente",template),field("Assunto e objetivo do trabalho",topic),
     notice("O agente consulta somente o conhecimento autorizado. Não recebe automaticamente os registros ou resultados da regra.")];
   preview.replaceChildren(...[

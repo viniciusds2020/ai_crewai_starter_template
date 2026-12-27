@@ -93,6 +93,8 @@ def inspect_db(name, path, *, integrity=False, check_mode=True):
             raise ValueError("Operational observability schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_MARKETPLACE") == "on" and not {"marketplace_releases","marketplace_installs"} <= tables:
             raise ValueError("Marketplace schema missing.")
+        if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_AGENT_STUDIO") == "on" and not {"studio_agents","studio_agent_versions","studio_agent_tests"} <= tables:
+            raise ValueError("Agent studio schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_WORKFLOW_BUILDER") == "on" and not {"workflow_designs","workflow_versions","workflow_runs"} <= tables:
             raise ValueError("Workflow schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_BILLING") == "on" and not {"billing_periods","billing_job_costs"} <= tables:
@@ -164,6 +166,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_BILLING","off")!="off":
         from .billing.service import preflight as billing_preflight
         check("billing_config", billing_preflight)
+    if os.getenv("STARTER_AGENT_STUDIO","off")!="off":
+        from .agent_studio.service import preflight as agent_preflight
+        check("agent_studio_config", agent_preflight)
     if os.getenv("STARTER_WORKFLOW_BUILDER","off")!="off":
         from .workflows.service import preflight as workflow_preflight
         check("workflow_config", workflow_preflight)
@@ -237,6 +242,9 @@ def initialize():
         if billing.active():
             billing.pricing()
             billing.init(conn)
+        from .agent_studio import service as studio
+        if studio.active():
+            studio.init(conn)
         from .workflows import service as workflows
         if workflows.active():
             workflows.init(conn)

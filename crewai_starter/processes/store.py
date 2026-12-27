@@ -66,7 +66,7 @@ def _update(conn,row,status,step=None,job_id=None,error=None):
                  (status,step or row["step"],job_id,jobs.now(),error,row["id"]))
 
 
-def prepare_submission(request):
+def prepare_submission(request,conn=None):
     scope=owner()
     access=assert_action("automation")
     for step in request.steps:
@@ -74,12 +74,22 @@ def prepare_submission(request):
             if access and ("generate" not in access.capabilities or not access.tenant.allow_model_processing):
                 raise GovernanceError(403,"Agent processing not permitted.")
             screen_model(step.job.topic)
+    if any(isinstance(s,AgentStep) and s.job.agent for s in request.steps):
+        from ..agent_studio import service as studio
+        if conn is None:
+            with jobs.db() as db_conn:
+                studio.check_process(db_conn,request,scope)
+        else:
+            studio.check_process(conn,request,scope)
     return scope
 
 
 def insert_prepared(conn,request,scope):
     if owner()!=scope:
         raise GovernanceError(403,"Process authorization changed.")
+    if any(isinstance(s,AgentStep) and s.job.agent for s in request.steps):
+        from ..agent_studio import service as studio
+        studio.check_process(conn,request,scope)
     payload=request.model_dump_json()
     row=conn.execute("SELECT * FROM processes WHERE tenant=? AND principal=? AND revision=? AND event_id=?",
                      (*scope,request.event_id)).fetchone()

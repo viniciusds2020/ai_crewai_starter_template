@@ -22,7 +22,7 @@ class InvalidArticleError(RuntimeError):
 def build_crew(
     topic: str, settings: Settings | None = None, *,
     verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
-    private_mode: bool = False, specialty: Specialty | None = None,
+    private_mode: bool = False, specialty: Specialty | None = None, custom_agent=None,
 ):
     if not topic.strip():
         raise ConfigurationError("Topic must not be empty.")
@@ -32,6 +32,12 @@ def build_crew(
     if specialty is not None:
         definition = definition_for(definition,specialty)
         private_mode = True
+    if custom_agent is not None:
+        if config_dir!=DEFAULT_CONFIG_DIR:
+            raise ConfigurationError('Custom agents require trusted configuration.')
+        from .agent_studio.customize import apply_spec
+        definition=apply_spec(definition,custom_agent)
+        private_mode=True
     settings = settings or Settings.from_env()
 
     os.environ.setdefault("OTEL_SDK_DISABLED", "true")
@@ -63,11 +69,13 @@ def build_crew(
 
 def run_article(
     topic: str, *, verbose: bool = False, config_dir: Path = DEFAULT_CONFIG_DIR,
-    retrieval: RetrievalContext | None = None, specialty: Specialty | None = None,
+    retrieval: RetrievalContext | None = None, specialty: Specialty | None = None, custom_agent=None,
 ) -> Article:
     context = retrieval or RetrievalContext()
     with observe("crew-kickoff", **{"langfuse.observation.type": "chain"}) as metrics:
         options = {"specialty":specialty} if specialty is not None else {}
+        if custom_agent is not None:
+            options["custom_agent"]=custom_agent
         result = tracked_kickoff(build_crew(
             topic, verbose=verbose, config_dir=config_dir, private_mode=context.restricted, **options,
         ), inputs={

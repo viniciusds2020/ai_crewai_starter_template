@@ -185,7 +185,7 @@ def run(request):
         version=_version(conn,_get(conn,request.workflow_id,owner),request.version)
         draft=Draft.model_validate(version["draft"])
         process=_compile(draft,event)
-        checked=processes.prepare_submission(process)
+        checked=processes.prepare_submission(process,conn=conn)
         if checked!=owner:
             raise GovernanceError(403,"Workflow authorization changed.")
         prior=conn.execute("SELECT process_id FROM workflow_runs WHERE workflow_id=? AND version=? AND event_id=?",
