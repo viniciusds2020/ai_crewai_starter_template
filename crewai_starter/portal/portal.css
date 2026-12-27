@@ -40,3 +40,11 @@
 .market-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;margin-top:auto}
 .market-card button{width:100%}
 @media(max-width:550px){.market-filters{grid-template-columns:1fr}.market-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* V5.1 service studio: guided construction over the native workflow editor. */
+.studio-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.studio-option{display:flex;flex-direction:column;gap:10px;background:white;border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
+.studio-option h2{font-size:18px}.studio-option p{font-size:14px;flex:1}.studio-option button{width:100%}
+.studio-plan{display:grid;gap:8px;padding-left:24px;margin:0}
+.studio-plan li{padding:6px 0;overflow-wrap:anywhere}
+.studio-summary{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
