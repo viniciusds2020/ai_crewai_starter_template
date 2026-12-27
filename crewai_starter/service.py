@@ -13,7 +13,7 @@ from .routing import ProfileSelector
 
 from .workforce.catalog import Specialty
 
-VERSION = "5.3.0"
+VERSION = "5.4.0"
 ErrorCode = Literal["forbidden", "configuration", "busy", "invalid_article", "missing_sources", "execution", "memory_session"]
 _MESSAGES = {
     "forbidden": "Operation not permitted by governance policy.",

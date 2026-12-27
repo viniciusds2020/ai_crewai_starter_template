@@ -14,6 +14,7 @@ const pages = [
   ["studio", "Estúdio de serviços", "automation", "◈"],
   ["agents", "Estúdio de agentes", "generate", "◎"],
   ["knowledge", "Estúdio de conhecimento", "knowledge", "▤"],
+  ["designer", "Designer de automações", "automation", "◇"],
   ["builder", "Editor de fluxos", "automation", "⌘"],
   ["marketplace", "Marketplace", "automation", "▧"],
   ["integrations", "Integrações", "integration_request|integration_review", "⇄"],
@@ -37,7 +38,7 @@ const templates = {knowledge_briefing:"Briefing de conhecimento",legal_research:
 const num = x => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR");
 const money = (x,currency) => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR",{style:"currency",currency,maximumFractionDigits:6});
 const allowed = cap => !!session && (!cap || cap.split("|").some(c => session.identity.capabilities.includes(c) && (c!=="identity_admin"||ssoAvailable)));
-const pageEnabled = p => allowed(p[2]) && (!["command","capabilities"].includes(p[0]) || session?.commandCenter === true) && (p[0]!=="studio" || session?.serviceStudio===true) && (p[0]!=="agents" || session?.agentStudio===true) && (p[0]!=="knowledge" || session?.knowledgeStudio===true);
+const pageEnabled = p => allowed(p[2]) && (!["command","capabilities"].includes(p[0]) || session?.commandCenter === true) && (p[0]!=="studio" || session?.serviceStudio===true) && (p[0]!=="agents" || session?.agentStudio===true) && (p[0]!=="knowledge" || session?.knowledgeStudio===true) && (p[0]!=="designer" || session?.workflowDesigner===true);
 const uuid = () => Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,"0")).join("");
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
@@ -113,6 +114,7 @@ const views={
   async knowledge(){await knowledgeStudio();},
   async agents(){await agentStudio();},
   async studio(){await serviceStudio();},
+  async designer(){await workflowDesigner();},
   async builder(){await workflowBuilder();},
   async marketplace(){await marketplaceView();},
   async overview(){
@@ -160,7 +162,7 @@ const views={
       grid(panel("Novo trabalho",form([field("Modelo de trabalho",type),field("Assunto",topic)],"Enfileirar trabalho",async()=>{
         if(!confirm("Enfileirar este trabalho? A execução pode consumir créditos do modelo."))return;
         const j=await api("/v1/jobs",{template:type.value,topic:topic.value});await jobDetail(j.job_id);
-      })),panel("Trabalhos",listing(list.jobs,"job_id",j=>templates[j.template]||j.template,j=>jobDetail(j.job_id))))));
+      })),panel("Trabalhos",listing(list.jobs,"job_id",j=>j.template==="workflow_design"?"Planejamento de fluxo":templates[j.template]||j.template,j=>jobDetail(j.job_id))))));
   },
   async automations(){
     const a=automationFields(),result=el("div","panel",el("h2","","Resultado"),notice("Execute uma automação para ver o resultado."));
@@ -382,7 +384,7 @@ async function jobDetail(job_id){
   if(r.status==="review")for(const [decision,label] of [["approve","Aprovar resultado"],["reject","Rejeitar resultado"]])
     actions.push(button(label,async()=>{if(confirm(label+"?")){await api("/v1/jobs/decision",{job_id,decision});await jobDetail(job_id);}},decision==="approve"?"primary":"danger"));
   if(r.status==="queued")actions.push(button("Cancelar trabalho",async()=>{if(confirm("Cancelar trabalho?")){await api("/v1/jobs/cancel",{job_id});await jobDetail(job_id);}},"danger"));
-  detail(templates[r.template]||"Trabalho",content,"jobs",...actions);
+  detail(r.template==="workflow_design"?"Planejamento de fluxo":templates[r.template]||"Trabalho",content,"jobs",...actions);
 }
 async function processDetail(process_id){
   const r=await api("/v1/processes/status",{process_id}),actions=[];
@@ -407,7 +409,7 @@ async function enter(ctx){
   session=ctx;$("access-key").value="";$("connect").disabled=true;$("sso-start").disabled=true;$("login-error").textContent="";
   try{
     const response=await api("/v1/portal/session",undefined,ctx);if(session!==ctx)return;
-    ctx.identity=response.identity;ctx.commandCenter=response.command_center===true;ctx.serviceStudio=response.service_studio===true;ctx.agentStudio=response.agent_studio===true;ctx.knowledgeStudio=response.knowledge_studio===true;
+    ctx.identity=response.identity;ctx.commandCenter=response.command_center===true;ctx.serviceStudio=response.service_studio===true;ctx.agentStudio=response.agent_studio===true;ctx.knowledgeStudio=response.knowledge_studio===true;ctx.workflowDesigner=response.workflow_designer===true;
     $("tenant-name").textContent=ctx.identity.tenant;$("tenant-initial").textContent=ctx.identity.tenant.slice(0,2).toUpperCase();
     $("principal-name").textContent=ctx.identity.principal;$("principal-initial").textContent=ctx.identity.principal.slice(0,1).toUpperCase();$("principal-role").textContent=ctx.identity.roles.join(", ");
     nav.replaceChildren(...pages.filter(pageEnabled).map(p=>{const b=button("",()=>render(p[0]),"nav-btn");b.dataset.page=p[0];b.append(el("span","nav-icon",p[3]),el("span","",p[1]));return b;}));

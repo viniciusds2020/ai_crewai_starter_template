@@ -32,7 +32,7 @@ from .governance.knowledge_service import KnowledgeRequest, KnowledgeResult, que
 from .knowledge_studio import service as knowledge_studio
 from .knowledge_studio.contracts import Inspect as KSInspect, Stage as KSStage, VersionInspect as KSVersionInspect, Publish as KSPublish, Withdraw as KSWithdraw, Evaluate as KSEvaluate
 from .platform import store as jobs
-from .platform.contracts import JobRequest, JobRef, Decision, JobStatus, JobList, Draft
+from .platform.contracts import JobRequest, JobRef, Decision, JobStatus, JobList, Draft, PlanningDraft
 from .automation.contracts import AutomationRequest, AutomationResult, HybridRequest, HybridResult
 from .automation.service import run_automation, run_hybrid, AutomationError
 from .workforce import store as workforce
@@ -48,6 +48,8 @@ from .billing.contracts import PeriodRef
 from .marketplace import service as marketplace
 from .marketplace.contracts import Ref as MarketplaceRef, Install as MarketplaceInstall
 from .workflows import service as workflows
+from .designer import service as designer
+from .designer.contracts import Describe, PlanJob, Compile
 from .agent_studio import service as agent_studio
 from .agent_studio.contracts import AgentSpec, AgentRef, Create as AgentCreate, Update as AgentUpdate, Detail as AgentDetail, TestRun as AgentTestRun
 from .workflows.contracts import Draft as WorkflowDraft, Create as WorkflowCreate, Ref as WorkflowRef, Update as WorkflowUpdate, Run as WorkflowRun
@@ -76,6 +78,7 @@ _ACTIONS = {
     "/v1/incidents":"saas_usage", "/v1/incidents/acknowledge":"incident_manage",
     "/v1/billing/periods":"saas_usage", "/v1/billing/statement":"saas_usage",
     **{"/v1/agent-studio"+suffix:"generate" for suffix in ("","/validate","/detail","/update","/publish","/test")},
+    "/v1/designer/preview":"automation", "/v1/designer/plan":"generate", "/v1/designer/compile":"automation",
     **{"/v1/workflows"+suffix:"automation" for suffix in ("","/validate","/detail","/update","/run")},
     **{"/v1/marketplace/"+suffix:"automation" for suffix in ("catalog","detail","install","installations")},
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
@@ -412,6 +415,18 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def ks_withdraw(request:KSWithdraw):
         return knowledge_studio.withdraw(request)
 
+    @app.post("/v1/designer/preview",tags=["designer"],dependencies=[Depends(require_key)])
+    def designer_preview(request:Describe):
+        return designer.preview(request)
+
+    @app.post("/v1/designer/plan",response_model=JobStatus,tags=["designer"],dependencies=[Depends(require_key)],status_code=202)
+    def designer_plan(request:PlanJob):
+        return designer.queue(request)
+
+    @app.post("/v1/designer/compile",tags=["designer"],dependencies=[Depends(require_key)])
+    def designer_compile(request:Compile):
+        return designer.compile_intent(request)
+
     @app.get("/v1/agent-studio",tags=["agent-studio"],dependencies=[Depends(require_key)])
     def agents_list():
         return agent_studio.list_agents()
@@ -626,7 +641,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/portal/{asset_name}", include_in_schema=False)
     def client_portal_asset(asset_name: str):
         try:
-            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js"}:
+            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js"}:
                 raise HTTPException(404,detail="Asset unavailable.")
             return portal.asset(asset_name)
         except GovernanceError as exc:
@@ -666,7 +681,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def job_status(request:JobRef):
         return jobs.status(request.job_id)
 
-    @app.post("/v1/jobs/preview",response_model=Draft,dependencies=[Depends(require_key)],tags=["jobs"])
+    @app.post("/v1/jobs/preview",response_model=Draft|PlanningDraft,dependencies=[Depends(require_key)],tags=["jobs"])
     def job_preview(request:JobRef):
         return jobs.draft(request.job_id)
 
@@ -678,7 +693,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def cancel_job(request:JobRef):
         return jobs.cancel(request.job_id)
 
-    @app.post("/v1/jobs/result",response_model=Draft,dependencies=[Depends(require_key)],tags=["jobs"])
+    @app.post("/v1/jobs/result",response_model=Draft|PlanningDraft,dependencies=[Depends(require_key)],tags=["jobs"])
     def job_result(request:JobRef):
         return jobs.draft(request.job_id,approved=True)
 
