@@ -29,6 +29,8 @@ from .multimodal.snapshot import status as multimodal_status
 from .governance.policy import enabled, authorize, GovernanceError, identity
 from .governance.audit import summary as audit_summary
 from .governance.knowledge_service import KnowledgeRequest, KnowledgeResult, query_knowledge
+from .knowledge_studio import service as knowledge_studio
+from .knowledge_studio.contracts import Inspect as KSInspect, Stage as KSStage, VersionInspect as KSVersionInspect, Publish as KSPublish, Withdraw as KSWithdraw, Evaluate as KSEvaluate
 from .platform import store as jobs
 from .platform.contracts import JobRequest, JobRef, Decision, JobStatus, JobList, Draft
 from .automation.contracts import AutomationRequest, AutomationResult, HybridRequest, HybridResult
@@ -83,6 +85,8 @@ _ACTIONS = {
     "/v1/memory/sessions":"memory", "/v1/memory/sessions/forget":"memory",
     "/v1/data/catalog":"catalog", "/v1/data/query":"data_query",
     "/v1/graph/query":"graph", "/v1/knowledge/query":"knowledge",
+    **{"/v1/knowledge-studio/"+suffix:"knowledge" for suffix in ("catalog","inspect","evaluate")},
+    **{"/v1/knowledge-studio/"+suffix:"knowledge_manage" for suffix in ("slots","stage","version","publish","withdraw")},
     "/v1/enterprise/status":"status_global", "/v1/multimodal/status":"status_global",
     **{"/v1/jobs"+suffix:"generate" for suffix in ("","/status","/preview","/decision","/cancel","/result")},
     "/v1/governance/identity":"identity", "/v1/governance/audit":"audit",
@@ -376,6 +380,38 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def marketplace_installations():
         return marketplace.installations()
 
+    @app.get("/v1/knowledge-studio/catalog",tags=["knowledge-studio"],dependencies=[Depends(require_key)])
+    def ks_catalog():
+        return knowledge_studio.catalog()
+
+    @app.post("/v1/knowledge-studio/inspect",tags=["knowledge-studio"],dependencies=[Depends(require_key)])
+    def ks_inspect(request:KSInspect):
+        return knowledge_studio.inspect(request)
+
+    @app.post("/v1/knowledge-studio/evaluate",tags=["knowledge-studio"],dependencies=[Depends(require_key)])
+    def ks_evaluate(request:KSEvaluate):
+        return knowledge_studio.evaluate(request)
+
+    @app.get("/v1/knowledge-studio/slots",tags=["knowledge-studio"],dependencies=[Depends(require_key)])
+    def ks_slots():
+        return knowledge_studio.slots()
+
+    @app.post("/v1/knowledge-studio/stage",tags=["knowledge-studio"],dependencies=[Depends(require_key)],status_code=201)
+    def ks_stage(request:KSStage):
+        return knowledge_studio.stage(request)
+
+    @app.post("/v1/knowledge-studio/version",tags=["knowledge-studio"],dependencies=[Depends(require_key)])
+    def ks_version(request:KSVersionInspect):
+        return knowledge_studio.inspect_version(request)
+
+    @app.post("/v1/knowledge-studio/publish",tags=["knowledge-studio"],dependencies=[Depends(require_key)])
+    def ks_publish(request:KSPublish):
+        return knowledge_studio.publish(request)
+
+    @app.post("/v1/knowledge-studio/withdraw",tags=["knowledge-studio"],dependencies=[Depends(require_key)])
+    def ks_withdraw(request:KSWithdraw):
+        return knowledge_studio.withdraw(request)
+
     @app.get("/v1/agent-studio",tags=["agent-studio"],dependencies=[Depends(require_key)])
     def agents_list():
         return agent_studio.list_agents()
@@ -590,7 +626,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/portal/{asset_name}", include_in_schema=False)
     def client_portal_asset(asset_name: str):
         try:
-            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js"}:
+            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js"}:
                 raise HTTPException(404,detail="Asset unavailable.")
             return portal.asset(asset_name)
         except GovernanceError as exc:
