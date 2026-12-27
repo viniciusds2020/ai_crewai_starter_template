@@ -1,9 +1,18 @@
-# Data-Flow Enterprise Agentic AI Platform — V5.2
+# Data-Flow Enterprise Agentic AI Platform — V5.3
 
 A modular, governed Python platform for native **CrewAI** agents, knowledge,
 deterministic workflows and digital workforce operations. Created by
 Data-Flow LTDA. Groq and private Ollama remain available in enforced mode;
 the existing OpenAI route remains limited to local mode.
+
+## V5.3 — Knowledge Studio
+
+Opt-in governed document catalogue, native chunk inspection, parent-child
+preview, retrieval evaluation and versioned text ingestion over explicitly
+pre-authorized tenant slots. Publications are operator-granted, explicit and
+visible to the same native CrewAI RAG pipeline. No filesystem writes, model
+calls during diagnostics, external embeddings or automatic policy changes.
+See [manual](docs/knowledge-studio.md).
 
 ## V5.2 — Agent Studio
 

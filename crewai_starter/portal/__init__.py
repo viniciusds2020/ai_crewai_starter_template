@@ -14,7 +14,7 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
 }
-ASSETS = {"index.html": "text/html", "portal.css": "text/css", "portal.js": "text/javascript", "workflow.js": "text/javascript", "marketplace.js": "text/javascript", "service-studio.js": "text/javascript", "agent-studio.js": "text/javascript"}
+ASSETS = {"index.html": "text/html", "portal.css": "text/css", "portal.js": "text/javascript", "workflow.js": "text/javascript", "marketplace.js": "text/javascript", "service-studio.js": "text/javascript", "agent-studio.js": "text/javascript", "knowledge-studio.js": "text/javascript"}
 
 
 def available():
@@ -38,4 +38,5 @@ def session():
         raise HTTPException(403, detail="Portal identity unavailable.")
     return {"identity": info, "mode": "saas", "command_center": os.getenv("STARTER_COMMAND_CENTER","off")=="on",
             "service_studio": os.getenv("STARTER_WORKFLOW_BUILDER","off")=="on",
-            "agent_studio": os.getenv("STARTER_AGENT_STUDIO","off")=="on"}
+            "agent_studio": os.getenv("STARTER_AGENT_STUDIO","off")=="on",
+            "knowledge_studio": os.getenv("STARTER_KNOWLEDGE_STUDIO","off")=="on"}

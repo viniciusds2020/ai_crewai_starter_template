@@ -15,10 +15,11 @@ from ..settings import ConfigurationError
 from ..saas.contracts import Plan
 from ..integrations.contracts import Destination
 
-Role=Literal["reader","writer","analyst","operator","auditor","tenant_admin","integrator","integration_reviewer"]
+Role=Literal["reader","writer","analyst","operator","auditor","tenant_admin","integrator","integration_reviewer","knowledge_manager"]
 Classification=Literal["public","internal","confidential","restricted"]
 CAPABILITIES={
     "reader":{"knowledge","graph"},
+    "knowledge_manager":{"knowledge","knowledge_manage"},
     "writer":{"knowledge","graph","generate","automation"},
     "analyst":{"catalog","data_query","automation"},
     "operator":{"status_global","ingest","automation"},
@@ -77,6 +78,8 @@ class Tenant(Strict):
             if (not name.startswith(("local/","enterprise/","multimodal/")) or path.is_absolute() or path.as_posix()!=name or any(p in {".",".."} for p in path.parts)
                 or "\\" in name or any(ord(c)<32 for c in name) or any(c in name for c in "*?[]") or name in names):
                 raise ValueError("invalid exact document identifier")
+            if name.startswith("local/studio/") and not name.startswith(f"local/studio/{self.id}/"):
+                raise ValueError("Managed knowledge cannot be granted across tenants.")
             names.add(name)
         names=set()
         for grant in self.tables:

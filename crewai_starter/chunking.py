@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from contextlib import closing
 import csv
+import os
 import json
 from pathlib import Path
 import re
@@ -227,6 +228,21 @@ def _records(path, profile):
                     yield f"JSONL line {i}", row
 
 
+def text_chunks(name,profile,unit,content,hierarchy):
+    """Shared native, profile-aware chunking for local and managed text."""
+    if profile in SOCIAL:
+        for i,post in enumerate(re.split(r"\n\s*---\s*\n",content),1):
+            if len(post)>4000:
+                raise ConfigurationError("Social post exceeds the character limit; use one exported post per record.")
+            yield Chunk(name,profile,"post",f"{unit} post {i}",post.strip())
+        return
+    size,overlap={"legal":(1200,100),"technical":(1200,140),"petition":(1400,120),
+                  "long_document":(1600,160)}.get(profile,(800,100))
+    for section,line,body in _sections(content,profile,hierarchy):
+        for offset,excerpt in _split(body,size,overlap):
+            yield Chunk(name,profile,section,f"{unit} line {line} char {offset}",excerpt)
+
+
 def build_chunks(root: Path) -> list[Chunk]:
     access = assert_action("knowledge","graph","generate")
     result = []
@@ -243,8 +259,12 @@ def build_chunks(root: Path) -> list[Chunk]:
         multimodal = load_media_documents()
         media_available = bool(multimodal)
         multimodal = [doc for doc in multimodal if document_allowed(f"multimodal/{doc.alias}.md")]
-        local = list(_files(root)) if root.exists() or not (remote_available or media_available) else []
-        if len(local) + len(remote) + len(multimodal) > MAX_FILES:
+        managed=[]
+        if access and os.getenv('STARTER_KNOWLEDGE_STUDIO','off')!='off':
+            from .knowledge_studio.service import load_published
+            managed=load_published(access)
+        local = list(_files(root)) if root.exists() or not (remote_available or media_available or managed) else []
+        if len(local) + len(remote) + len(multimodal) + len({c.document for c in managed}) > MAX_FILES:
             raise ConfigurationError("Combined knowledge exceeds the file limit.")
         for path, profile in local:
             name = path.relative_to(root).as_posix()
@@ -262,18 +282,10 @@ def build_chunks(root: Path) -> list[Chunk]:
                 continue
             hierarchy = {}
             for unit, content in _text_units(path):
-                if profile in SOCIAL:
-                    sections = [("", i, post) for i, post in enumerate(re.split(r"\n\s*---\s*\n", content), 1)]
-                    for _, i, post in sections:
-                        if len(post) > 4000:
-                            raise ConfigurationError("Social post exceeds the character limit; use one exported post per record.")
-                        add(Chunk(name, profile, "post", f"{unit} post {i}", post.strip()))
-                    continue
-                size, overlap = {"legal": (1200, 100), "technical": (1200, 140), "petition": (1400, 120),
-                                 "long_document": (1600, 160)}.get(profile, (800, 100))
-                for section, line, body in _sections(content, profile, hierarchy):
-                    for offset, excerpt in _split(body, size, overlap):
-                        add(Chunk(name, profile, section, f"{unit} line {line} char {offset}", excerpt))
+                for chunk in text_chunks(name,profile,unit,content,hierarchy):
+                    add(chunk)
+        for chunk in managed:
+            add(chunk)
         for doc in remote:
             name = f"enterprise/{doc.source.provider}/{doc.source.alias}.md"
             for section, line, body in _sections(doc.text, doc.profile, {}):
