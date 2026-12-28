@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 import re
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Kind = Literal["gmail_draft", "outlook_draft", "teams_message", "hubspot_task", "odoo_order_count"]
+Kind = Literal["gmail_draft", "outlook_draft", "teams_message", "hubspot_task", "odoo_order_count", "slack_webhook"]
 ID = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 Email = Annotated[str, Field(pattern=r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$", max_length=254)]
@@ -26,6 +26,7 @@ class Destination(Strict):
     team_id: str | None = Field(default=None, pattern=r"^[a-fA-F0-9-]{36}$")
     channel_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9:@._-]{1,200}$")
     hubspot_owner: str | None = Field(default=None, pattern=r"^[0-9]{1,30}$")
+    slack_channel_label: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"^[^\x00-\x1f\x7f]+$")
     odoo_origin: str | None = Field(default=None, max_length=253)
     odoo_database: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,80}$")
 
@@ -34,11 +35,12 @@ class Destination(Strict):
         if (len(set(self.requesters)) != len(self.requesters) or
                 len(set(self.reviewers)) != len(self.reviewers) or set(self.requesters) & set(self.reviewers)):
             raise ValueError("Requester and reviewer grants must be disjoint.")
-        fields = {"recipient", "team_id", "channel_id", "hubspot_owner", "odoo_origin", "odoo_database"}
+        fields = {"recipient", "team_id", "channel_id", "hubspot_owner", "odoo_origin", "odoo_database", "slack_channel_label"}
         required = {
             "gmail_draft": {"recipient"}, "outlook_draft": {"recipient"},
             "teams_message": {"team_id", "channel_id"}, "hubspot_task": {"hubspot_owner"},
             "odoo_order_count": {"odoo_origin", "odoo_database"},
+            "slack_webhook": {"slack_channel_label"},
         }[self.kind]
         if {f for f in fields if getattr(self, f) is not None} != required:
             raise ValueError("Invalid destination fields.")
@@ -64,6 +66,11 @@ class TeamsMessage(Strict):
     body: Text
 
 
+class SlackWebhook(Strict):
+    kind: Literal["slack_webhook"]
+    body: Text
+
+
 class HubspotTask(Strict):
     kind: Literal["hubspot_task"]
     subject: Subject
@@ -83,7 +90,7 @@ class OdooCount(Strict):
     state: Literal["draft", "sent", "sale", "cancel"]
 
 
-Payload = Annotated[EmailDraft | TeamsMessage | HubspotTask | OdooCount, Field(discriminator="kind")]
+Payload = Annotated[EmailDraft | TeamsMessage | SlackWebhook | HubspotTask | OdooCount, Field(discriminator="kind")]
 
 
 class Proposal(Strict):

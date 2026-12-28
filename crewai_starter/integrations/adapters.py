@@ -46,8 +46,16 @@ def request_for(dest: Destination, proposal: Proposal):
 
 
 def dispatch(dest, proposal, token, *, transport=None):
-    url, payload, headers = request_for(dest, proposal)
-    headers.update({"Authorization": "Bearer " + token, "Accept": "application/json"})
+    if dest.kind=="slack_webhook":
+        if proposal.payload.kind!=dest.kind or not re.fullmatch(r"T[A-Z0-9]{7,31}/B[A-Z0-9]{7,31}/[A-Za-z0-9]{16,128}",token):
+            raise ValueError("Invalid webhook credential.")
+        # The host and path prefix are fixed; the secret suffix is supplied only by the operator.
+        url="https://hooks.slack.com/services/"+token
+        payload={"text":proposal.payload.body,"mrkdwn":False,"unfurl_links":False,"unfurl_media":False}
+        headers={"Accept":"text/plain"}
+    else:
+        url, payload, headers = request_for(dest, proposal)
+        headers.update({"Authorization": "Bearer " + token, "Accept": "application/json"})
     try:
         with httpx.Client(timeout=httpx.Timeout(10.0), follow_redirects=False,
                           trust_env=False, transport=transport) as client:
@@ -59,6 +67,9 @@ def dispatch(dest, proposal, token, *, transport=None):
                     raw.extend(chunk)
                     if len(raw) > 65536:
                         raise UncertainDelivery()
+        if dest.kind=="slack_webhook":
+            if bytes(raw).strip()!=b"ok":raise UncertainDelivery()
+            return {"delivered":True}
         data = json.loads(raw)
         if dest.kind == "odoo_order_count":
             if type(data) is not int or not 0 <= data <= 2**63-1:

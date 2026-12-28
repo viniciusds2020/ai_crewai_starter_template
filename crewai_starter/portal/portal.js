@@ -18,6 +18,7 @@ const pages = [
   ["designer", "Designer de automações", "automation", "◇"],
   ["builder", "Editor de fluxos", "automation", "⌘"],
   ["marketplace", "Marketplace", "automation", "▧"],
+  ["integrationStudio", "Estúdio de integrações", "integration_request", "⇄"],
   ["integrations", "Integrações", "integration_request|integration_review", "⇄"],
   ["usage", "Plano e consumo", "saas_usage", "▥"],
   ["billing", "Cobrança", "saas_usage", "¤"],
@@ -39,7 +40,7 @@ const templates = {knowledge_briefing:"Briefing de conhecimento",legal_research:
 const num = x => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR");
 const money = (x,currency) => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR",{style:"currency",currency,maximumFractionDigits:6});
 const allowed = cap => !!session && (!cap || cap.split("|").some(c => session.identity.capabilities.includes(c) && (c!=="identity_admin"||ssoAvailable)));
-const pageEnabled = p => allowed(p[2]) && (!["command","capabilities"].includes(p[0]) || session?.commandCenter === true) && (p[0]!=="studio" || session?.serviceStudio===true) && (p[0]!=="agents" || session?.agentStudio===true) && (p[0]!=="knowledge" || session?.knowledgeStudio===true) && (p[0]!=="designer" || session?.workflowDesigner===true) && (p[0]!=="conversation" || session?.conversationStudio===true);
+const pageEnabled = p => allowed(p[2]) && (!["command","capabilities"].includes(p[0]) || session?.commandCenter === true) && (p[0]!=="studio" || session?.serviceStudio===true) && (p[0]!=="agents" || session?.agentStudio===true) && (p[0]!=="knowledge" || session?.knowledgeStudio===true) && (p[0]!=="designer" || session?.workflowDesigner===true) && (p[0]!=="conversation" || session?.conversationStudio===true) && (p[0]!=="integrationStudio" || session?.integrationStudio===true);
 const uuid = () => Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,"0")).join("");
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
@@ -187,6 +188,7 @@ const views={
       panel("Agendas",listing(schedules,"schedule_id",s=>s.next_run_at||"Agenda",s=>scheduleDetail(s.schedule_id))),
       panel("Execuções",listing(runs,"run_id",r=>r.source,async r=>detail("Execução",await api("/v1/triggers/runs/status",{run_id:r.run_id}),"processes")))));
   },
+  async integrationStudio(){await integrationStudio();},
   async integrations(){
     const root=el("div","section",heading("Integrações","Solicite operações em destinos permitidos; um revisor distinto deve autorizar a execução."));
     if(allowed("integration_request")){
@@ -199,8 +201,8 @@ const views={
           const subject=input("text","",{required:true,maxLength:120}),body=textarea(2000),due=input("datetime-local","",{required:true}),state=select({draft:"Rascunho",sent:"Enviado",sale:"Venda",cancel:"Cancelado"});
           fields.append(details(target));
           if(target.kind==="odoo_order_count"){fields.append(field("Estado",state));payload=()=>({kind:target.kind,state:state.value});}
-          else{if(target.kind!=="teams_message")fields.append(field("Assunto",subject));fields.append(field("Mensagem",body));if(target.kind==="hubspot_task")fields.append(field("Prazo local",due));
-            payload=()=>({kind:target.kind,body:body.value,...(target.kind==="teams_message"?{}:{subject:subject.value}),...(target.kind==="hubspot_task"?{due_at:new Date(due.value).toISOString()}:{})});}
+          else{if(!["teams_message","slack_webhook"].includes(target.kind))fields.append(field("Assunto",subject));fields.append(field("Mensagem",body));if(target.kind==="hubspot_task")fields.append(field("Prazo local",due));
+            payload=()=>({kind:target.kind,body:body.value,...(["teams_message","slack_webhook"].includes(target.kind)?{}:{subject:subject.value}),...(target.kind==="hubspot_task"?{due_at:new Date(due.value).toISOString()}:{})});}
         }
         dest.addEventListener("change",change);change();
         root.append(grid(panel("Nova solicitação",c.destinations.length?form([field("Destino autorizado",dest),field("ID do evento",event),fields],"Enviar para revisão",async()=>{
@@ -411,7 +413,7 @@ async function enter(ctx){
   session=ctx;$("access-key").value="";$("connect").disabled=true;$("sso-start").disabled=true;$("login-error").textContent="";
   try{
     const response=await api("/v1/portal/session",undefined,ctx);if(session!==ctx)return;
-    ctx.identity=response.identity;ctx.commandCenter=response.command_center===true;ctx.serviceStudio=response.service_studio===true;ctx.agentStudio=response.agent_studio===true;ctx.knowledgeStudio=response.knowledge_studio===true;ctx.workflowDesigner=response.workflow_designer===true;ctx.conversationStudio=response.conversation_studio===true;
+    ctx.identity=response.identity;ctx.commandCenter=response.command_center===true;ctx.serviceStudio=response.service_studio===true;ctx.agentStudio=response.agent_studio===true;ctx.knowledgeStudio=response.knowledge_studio===true;ctx.workflowDesigner=response.workflow_designer===true;ctx.conversationStudio=response.conversation_studio===true;ctx.integrationStudio=response.integration_studio===true;
     $("tenant-name").textContent=ctx.identity.tenant;$("tenant-initial").textContent=ctx.identity.tenant.slice(0,2).toUpperCase();
     $("principal-name").textContent=ctx.identity.principal;$("principal-initial").textContent=ctx.identity.principal.slice(0,1).toUpperCase();$("principal-role").textContent=ctx.identity.roles.join(", ");
     nav.replaceChildren(...pages.filter(pageEnabled).map(p=>{const b=button("",()=>render(p[0]),"nav-btn");b.dataset.page=p[0];b.append(el("span","nav-icon",p[3]),el("span","",p[1]));return b;}));
