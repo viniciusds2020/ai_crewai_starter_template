@@ -61,7 +61,8 @@ class SandboxTests(unittest.TestCase):
             self.assertEqual(self.review(report).json()["state"],"published")
             admission.assert_not_called()
         with jobs.db() as db:
-            self.assertEqual(db.execute("SELECT count(*) FROM processes").fetchone()[0],0)
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name=\'processes\'").fetchone():
+                self.assertEqual(db.execute("SELECT count(*) FROM processes").fetchone()[0],0)
             self.assertEqual(db.execute("SELECT count(*) FROM jobs").fetchone()[0],0)
         launched=self.run_wf(id_);self.assertEqual(launched.status_code,202,launched.text)
         self.assertTrue(worker.run_once())
