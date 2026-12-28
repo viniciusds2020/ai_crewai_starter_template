@@ -9,7 +9,7 @@ from ..designer.intent import Intent
 
 Template = Literal["knowledge_briefing","legal_research","technical_runbook","enterprise_analysis","document_summary",
                    "workforce_commercial","workforce_finance","workforce_administration",
-                   "workforce_architecture","workforce_projects","workforce_marketing","workforce_quality","workflow_design"]
+                   "workforce_architecture","workforce_projects","workforce_marketing","workforce_quality","workflow_design","supervisor_review"]
 Status = Literal["queued","running","review","approved","rejected","cancelled","failed"]
 TEMPLATES = {
     "knowledge_briefing": (None,"agentic"),
@@ -31,7 +31,7 @@ class JobRequest(Contract):
     agent: AgentRef | None = Field(default=None,exclude_if=lambda value:value is None)
 
     def article_request(self):
-        if self.template=="workflow_design":
+        if self.template in {"workflow_design","supervisor_review"}:
             raise ValueError("Planning jobs do not produce articles.")
         profile,strategy=TEMPLATES[self.template]
         return ArticleRequest(topic=self.topic,use_knowledge=True,require_sources=True,

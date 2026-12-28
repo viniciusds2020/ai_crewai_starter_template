@@ -87,7 +87,7 @@ class HybridRequest(Strict):
 
     @model_validator(mode='after')
     def advisory_job(self):
-        if self.review_job.template=='workflow_design':raise ValueError('Planning jobs cannot be used as advisory jobs.')
+        if self.review_job.template in {'workflow_design','supervisor_review'}:raise ValueError('Planning jobs cannot be used as advisory jobs.')
         return self
 
 
