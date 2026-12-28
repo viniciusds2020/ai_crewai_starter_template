@@ -14,6 +14,7 @@ const pages = [
   ["studio", "Estúdio de serviços", "automation", "◈"],
   ["agents", "Estúdio de agentes", "generate", "◎"],
   ["knowledge", "Estúdio de conhecimento", "knowledge", "▤"],
+  ["conversation", "Estúdio conversacional", "automation", "◇"],
   ["designer", "Designer de automações", "automation", "◇"],
   ["builder", "Editor de fluxos", "automation", "⌘"],
   ["marketplace", "Marketplace", "automation", "▧"],
@@ -38,7 +39,7 @@ const templates = {knowledge_briefing:"Briefing de conhecimento",legal_research:
 const num = x => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR");
 const money = (x,currency) => x == null ? "Não informado" : Number(x).toLocaleString("pt-BR",{style:"currency",currency,maximumFractionDigits:6});
 const allowed = cap => !!session && (!cap || cap.split("|").some(c => session.identity.capabilities.includes(c) && (c!=="identity_admin"||ssoAvailable)));
-const pageEnabled = p => allowed(p[2]) && (!["command","capabilities"].includes(p[0]) || session?.commandCenter === true) && (p[0]!=="studio" || session?.serviceStudio===true) && (p[0]!=="agents" || session?.agentStudio===true) && (p[0]!=="knowledge" || session?.knowledgeStudio===true) && (p[0]!=="designer" || session?.workflowDesigner===true);
+const pageEnabled = p => allowed(p[2]) && (!["command","capabilities"].includes(p[0]) || session?.commandCenter === true) && (p[0]!=="studio" || session?.serviceStudio===true) && (p[0]!=="agents" || session?.agentStudio===true) && (p[0]!=="knowledge" || session?.knowledgeStudio===true) && (p[0]!=="designer" || session?.workflowDesigner===true) && (p[0]!=="conversation" || session?.conversationStudio===true);
 const uuid = () => Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,"0")).join("");
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
@@ -114,6 +115,7 @@ const views={
   async knowledge(){await knowledgeStudio();},
   async agents(){await agentStudio();},
   async studio(){await serviceStudio();},
+  async conversation(){await conversationStudio();},
   async designer(){await workflowDesigner();},
   async builder(){await workflowBuilder();},
   async marketplace(){await marketplaceView();},
@@ -409,7 +411,7 @@ async function enter(ctx){
   session=ctx;$("access-key").value="";$("connect").disabled=true;$("sso-start").disabled=true;$("login-error").textContent="";
   try{
     const response=await api("/v1/portal/session",undefined,ctx);if(session!==ctx)return;
-    ctx.identity=response.identity;ctx.commandCenter=response.command_center===true;ctx.serviceStudio=response.service_studio===true;ctx.agentStudio=response.agent_studio===true;ctx.knowledgeStudio=response.knowledge_studio===true;ctx.workflowDesigner=response.workflow_designer===true;
+    ctx.identity=response.identity;ctx.commandCenter=response.command_center===true;ctx.serviceStudio=response.service_studio===true;ctx.agentStudio=response.agent_studio===true;ctx.knowledgeStudio=response.knowledge_studio===true;ctx.workflowDesigner=response.workflow_designer===true;ctx.conversationStudio=response.conversation_studio===true;
     $("tenant-name").textContent=ctx.identity.tenant;$("tenant-initial").textContent=ctx.identity.tenant.slice(0,2).toUpperCase();
     $("principal-name").textContent=ctx.identity.principal;$("principal-initial").textContent=ctx.identity.principal.slice(0,1).toUpperCase();$("principal-role").textContent=ctx.identity.roles.join(", ");
     nav.replaceChildren(...pages.filter(pageEnabled).map(p=>{const b=button("",()=>render(p[0]),"nav-btn");b.dataset.page=p[0];b.append(el("span","nav-icon",p[3]),el("span","",p[1]));return b;}));

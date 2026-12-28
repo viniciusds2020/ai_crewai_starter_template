@@ -48,24 +48,31 @@ def preview(request):
 
 def queue(request):
     a=scope("generate")
-    own=owner(a)
+    if request.event_id.startswith("conversation-"):
+        raise GovernanceError(422,"Reserved planning event.")
+    with jobs.db() as conn:
+        return queue_in(conn,request,a)
+
+def queue_in(conn,request,a):
+    """Trusted, atomic composition with a conversation revision; not a public endpoint."""
+    own=owner(scope("generate"))
+    if owner(a)!=own:raise GovernanceError(403,"Planner authorization changed.")
     screen_model(request.description)
     job=JobRequest(template="workflow_design",topic=request.description)
-    with jobs.db() as conn:
-        init(conn)
-        prior=conn.execute("SELECT description,job_id FROM designer_requests WHERE tenant=? AND principal=? AND revision=? AND event_id=?",(*own,request.event_id)).fetchone()
-        if prior:
-            if prior["description"]!=request.description:raise GovernanceError(409,"Planning event already used.")
-            return jobs._status(jobs._get(conn,prior["job_id"],own))
-        if conn.execute("SELECT count(*) FROM designer_requests").fetchone()[0]>=MAX_REQUESTS:
-            raise GovernanceError(429,"Planning request capacity reached.")
-        try:checked,route=jobs.prepare_submission(job,allow_designer=True)
-        except GovernanceError:raise
-        except ConfigurationError:raise GovernanceError(503,"Model gateway not configured.") from None
-        if checked!=own:raise GovernanceError(403,"Planner authorization changed.")
-        admitted=jobs.insert_prepared(conn,job,own,route,allow_designer=True)
-        conn.execute("INSERT INTO designer_requests VALUES(?,?,?,?,?,?)",(*own,request.event_id,request.description,admitted.job_id))
-        return admitted
+    init(conn)
+    prior=conn.execute("SELECT description,job_id FROM designer_requests WHERE tenant=? AND principal=? AND revision=? AND event_id=?",(*own,request.event_id)).fetchone()
+    if prior:
+        if prior["description"]!=request.description:raise GovernanceError(409,"Planning event already used.")
+        return jobs._status(jobs._get(conn,prior["job_id"],own))
+    if conn.execute("SELECT count(*) FROM designer_requests").fetchone()[0]>=MAX_REQUESTS:
+        raise GovernanceError(429,"Planning request capacity reached.")
+    try:checked,route=jobs.prepare_submission(job,allow_designer=True)
+    except GovernanceError:raise
+    except ConfigurationError:raise GovernanceError(503,"Model gateway not configured.") from None
+    if checked!=own:raise GovernanceError(403,"Planner authorization changed.")
+    admitted=jobs.insert_prepared(conn,job,own,route,allow_designer=True)
+    conn.execute("INSERT INTO designer_requests VALUES(?,?,?,?,?,?)",(*own,request.event_id,request.description,admitted.job_id))
+    return admitted
 
 def assert_worker(row):
     own=owner(scope("generate"))
