@@ -152,7 +152,7 @@ def mapped(a,mapping,inputs,event):
     if any(token in value or "https://hooks.slack.com/services/" in value for value in inputs.values()):raise store.IntegrationError(403,"Sensitive input blocked.")
     credential_hash=store.fingerprint(token)
     digest=store.fingerprint(store.canonical([owner(a),mapping.model_dump(mode="json"),proposal.model_dump(mode="json"),target.preview(),credential_hash]))
-    return proposal,target,digest
+    return proposal,target,digest,credential_hash
 
 def dry_run(request):
     a=scope()
@@ -163,7 +163,7 @@ def dry_run(request):
         m=spec(version(conn,row,request.version))
         prior=conn.execute("SELECT * FROM integration_dry_runs WHERE mapping_id=? AND version=? AND event_id=?",(row["id"],request.version,request.event_id)).fetchone()
         id_=prior["id"] if prior else uuid4().hex
-        proposal,target,digest=mapped(a,m,request.inputs,"studio-"+id_)
+        proposal,target,digest,_=mapped(a,m,request.inputs,"studio-"+id_)
         if prior:
             if prior["digest"]!=digest:raise store.IntegrationError(409,"Dry-run event already used.")
             if prior["expires"]<=now and not prior["request_id"]:raise store.IntegrationError(409,"Dry-run expired; use a new event.")
@@ -187,11 +187,11 @@ def submit(request):
         if not dry:raise store.IntegrationError(404,"Dry-run not found.")
         row=get(conn,a,dry["mapping_id"])
         m=spec(version(conn,row,dry["version"]))
-        proposal,_,digest=mapped(a,m,request.inputs,"studio-"+dry["id"])
+        proposal,_,digest,credential_hash=mapped(a,m,request.inputs,"studio-"+dry["id"])
         if digest!=dry["digest"]:raise store.IntegrationError(409,"Inputs or destination changed; perform a new dry-run.")
         if dry["request_id"]:
             return store.summary(store.owned(conn,a,dry["request_id"]))
         if dry["expires"]<=now:raise store.IntegrationError(409,"Dry-run expired.")
-        result=store.submit_in(conn,a,proposal)
+        result=store.submit_in(conn,a,proposal,expected_credential_hash=credential_hash)
         conn.execute("UPDATE integration_dry_runs SET request_id=? WHERE id=?",(result["request_id"],dry["id"]))
         return result

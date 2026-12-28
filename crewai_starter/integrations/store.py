@@ -117,7 +117,7 @@ def submit(proposal: Proposal):
     with db() as conn:
         return submit_in(conn,a,proposal)
 
-def submit_in(conn,a,proposal: Proposal):
+def submit_in(conn,a,proposal: Proposal, *, expected_credential_hash=None):
     """Trusted composition with a studio dry-run in one transaction."""
     current=access("integration_request")
     if current!=a:raise IntegrationError(403,"Integration authorization changed.")
@@ -128,6 +128,8 @@ def submit_in(conn,a,proposal: Proposal):
     if rev != a.revision:
         raise IntegrationError(409, "Integration policy changed.")
     token_hash = fingerprint(config_token(d, policy))
+    if expected_credential_hash is not None and token_hash!=expected_credential_hash:
+        raise IntegrationError(409, "Integration credentials changed; perform a new dry-run.")
     body = canonical(proposal.model_dump(mode="json"))
     preview = canonical(d.preview())
     existing = conn.execute("SELECT * FROM integration_requests WHERE tenant=? AND principal=? AND event_id=?",

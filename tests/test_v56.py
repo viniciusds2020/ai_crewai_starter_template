@@ -77,6 +77,14 @@ class IntegrationStudioTests(unittest.TestCase):
         m=self.create();d=self.dry(m).json();packet={"dry_run_id":d["dry_run_id"],"inputs":{"titulo":"Hi","mensagem":"Review this"}}
         with patch.dict(os.environ,{"STARTER_INTEGRATION_GMAIL_TOKEN":"rotated-token-1234567890"}):
             self.assertEqual(self.post("submit",packet).status_code,409)
+        original=store.config_token
+        calls=0
+        def during_submit(dest,policy):
+            nonlocal calls
+            calls+=1
+            return original(dest,policy) if calls==1 else "rotated-token-1234567890"
+        with patch.object(store,"config_token",side_effect=during_submit):
+            self.assertEqual(self.post("submit",packet).status_code,409)
         with jobs.db() as conn:
             conn.execute("UPDATE integration_dry_runs SET expires=0 WHERE id=?",(d["dry_run_id"],))
         self.assertEqual(self.post("submit",packet).status_code,409)
