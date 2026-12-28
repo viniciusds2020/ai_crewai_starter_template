@@ -47,6 +47,11 @@ Step = Annotated[AutomationStep | BranchStep | ApprovalStep | AgentStep | EndSte
                  Field(discriminator="kind")]
 
 
+def branch_matches(predicate, result):
+    return {"all_ready":result.ready==result.total,
+            "has_review":result.review>0,"has_blocked":result.blocked>0}[predicate]
+
+
 def successors(step):
     if isinstance(step, EndStep):
         return ()

@@ -2142,3 +2142,8 @@ fixed runbooks and durable notification outbox for SMTP email, Slack incoming
 webhooks and configured Teams Workflows. No automatic job replay or new model
 calls. See [incident management guide](docs/incidents.md) for configuration,
 scheduler, delivery semantics and restore quarantine.
+
+
+## V5.7 — Automation Sandbox
+
+Synthetic scenario testing for saved native workflows, shared deterministic rules, expected outputs, branch coverage, hypothetical agent costs and independent publication/revocation. Opt-in; no model or external execution in simulation. See [Automation Sandbox manual](docs/automation-sandbox.md) and [roadmap](docs/roadmap-v6.md).

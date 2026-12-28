@@ -193,6 +193,8 @@ def run(request):
         if prior:
             # Even if an operator removed a process row, never bill a replay.
             return processes._status(conn,processes._get(conn,prior["process_id"],owner))
+        from ..sandbox import service as sandbox
+        sandbox.require_published(conn,owner,request.workflow_id,request.version,draft)
         if conn.execute("SELECT count(*) FROM workflow_runs").fetchone()[0]>=MAX_RUNS:
             raise GovernanceError(429,"Workflow run history capacity reached.")
         result=processes.insert_prepared(conn,process,owner)
