@@ -10,7 +10,7 @@ from ..settings import ConfigurationError
 from . import store
 from ..integrations import store as integrations
 from ..saas.limits import QuotaError
-from .contracts import AutomationStep, BranchStep, ApprovalStep, AgentStep, EndStep
+from .contracts import AutomationStep, BranchStep, ApprovalStep, AgentStep, EndStep, branch_matches
 
 
 @contextmanager
@@ -47,8 +47,7 @@ def execute(row):
                 store.transition(row,"automation","queued",target=step.next,result=result)
             elif isinstance(step,BranchStep):
                 result=store.result_for(row,step.source)
-                matches={"all_ready":result.ready==result.total,
-                         "has_review":result.review>0,"has_blocked":result.blocked>0}[step.predicate]
+                matches=branch_matches(step.predicate,result)
                 check_revision(row)
                 store.transition(row,"branch","queued",target=step.if_true if matches else step.if_false)
             elif isinstance(step,ApprovalStep):

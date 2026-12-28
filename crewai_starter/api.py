@@ -48,6 +48,8 @@ from .billing.contracts import PeriodRef
 from .marketplace import service as marketplace
 from .marketplace.contracts import Ref as MarketplaceRef, Install as MarketplaceInstall
 from .workflows import service as workflows
+from .sandbox import service as sandbox
+from .sandbox.contracts import Run as SandboxRun, Ref as SandboxRef, Review as SandboxReview
 from .designer import service as designer
 from .designer.contracts import Describe, PlanJob, Compile
 from .conversation import service as conversation
@@ -86,6 +88,8 @@ _ACTIONS = {
     **{"/v1/conversations"+suffix:"automation" for suffix in ("","/detail","/turn","/compile")},
     "/v1/conversations/plan":"generate",
     "/v1/designer/preview":"automation", "/v1/designer/plan":"generate", "/v1/designer/compile":"automation",
+    **{"/v1/sandbox/"+suffix:"automation" for suffix in ("reports","run","detail","request-review")},
+    **{"/v1/sandbox/review/"+suffix:"sandbox_review" for suffix in ("pending","detail","decision")},
     **{"/v1/workflows"+suffix:"automation" for suffix in ("","/validate","/detail","/update","/run")},
     **{"/v1/marketplace/"+suffix:"automation" for suffix in ("catalog","detail","install","installations")},
     "/v1/automations/run":"automation", "/v1/automations/hybrid":"generate",
@@ -486,6 +490,34 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def agents_test(request:AgentTestRun):
         return agent_studio.test_run(request)
 
+    @app.get("/v1/sandbox/reports",tags=["sandbox"],dependencies=[Depends(require_key)])
+    def sandbox_reports():
+        return sandbox.list_reports()
+
+    @app.post("/v1/sandbox/run",tags=["sandbox"],dependencies=[Depends(require_key)])
+    def sandbox_run(request:SandboxRun):
+        return sandbox.run(request)
+
+    @app.post("/v1/sandbox/detail",tags=["sandbox"],dependencies=[Depends(require_key)])
+    def sandbox_detail(request:SandboxRef):
+        return sandbox.detail(request)
+
+    @app.post("/v1/sandbox/request-review",tags=["sandbox"],dependencies=[Depends(require_key)])
+    def sandbox_request_review(request:SandboxRef):
+        return sandbox.request_review(request)
+
+    @app.get("/v1/sandbox/review/pending",tags=["sandbox"],dependencies=[Depends(require_key)])
+    def sandbox_review_pending():
+        return sandbox.list_reports(review=True)
+
+    @app.post("/v1/sandbox/review/detail",tags=["sandbox"],dependencies=[Depends(require_key)])
+    def sandbox_review_detail(request:SandboxRef):
+        return sandbox.detail(request,review=True)
+
+    @app.post("/v1/sandbox/review/decision",tags=["sandbox"],dependencies=[Depends(require_key)])
+    def sandbox_review_decision(request:SandboxReview):
+        return sandbox.decision(request)
+
     @app.get("/v1/workflows", tags=["workflows"], dependencies=[Depends(require_key)])
     def workflow_list():
         return workflows.list_designs()
@@ -700,7 +732,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/portal/{asset_name}", include_in_schema=False)
     def client_portal_asset(asset_name: str):
         try:
-            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js","conversation-studio.js","integration-studio.js"}:
+            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js","conversation-studio.js","integration-studio.js","sandbox.js"}:
                 raise HTTPException(404,detail="Asset unavailable.")
             return portal.asset(asset_name)
         except GovernanceError as exc:
