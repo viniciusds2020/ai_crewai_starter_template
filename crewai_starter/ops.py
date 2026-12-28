@@ -105,6 +105,8 @@ def inspect_db(name, path, *, integrity=False, check_mode=True):
             raise ValueError("Workflow schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_BILLING") == "on" and not {"billing_periods","billing_job_costs"} <= tables:
             raise ValueError("Billing schema missing.")
+        if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_INTEGRATION_STUDIO") == "on" and not {"integration_mappings","integration_mapping_versions","integration_dry_runs"} <= tables:
+            raise ValueError("Integration studio schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_INTEGRATIONS") == "on" and "integration_requests" not in tables:
             raise ValueError("Integration schema missing.")
         if check_mode and name != "audit.sqlite3":
@@ -199,6 +201,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_COMMAND_CENTER","off")!="off":
         from .command_center.service import preflight as command_preflight
         check("command_center_config", command_preflight)
+    if os.getenv("STARTER_INTEGRATION_STUDIO","off")!="off":
+        from .integration_studio.service import preflight as integration_studio_preflight
+        check("integration_studio_config",integration_studio_preflight)
     from .integrations.store import validate_config
     if os.getenv("STARTER_INTEGRATIONS", "off") != "off":
         check("integration_config", validate_config)
@@ -277,10 +282,12 @@ def initialize():
             marketplace.init(conn)
     with triggers.db():
         pass
+    from .integration_studio import service as integration_studio
+    studio_enabled=integration_studio.active()
     if integrations.active():
         integrations.validate_config()
-        with integrations.db():
-            pass
+        with integrations.db() as conn:
+            if studio_enabled:integration_studio.init(conn)
     with closing(_db()) as db, db:
         pass
 

@@ -44,7 +44,8 @@ def access(action):
 def config_token(dest, policy):
     tokens = [os.getenv(d.credential_env, "") for t in policy.tenants for d in t.integrations]
     token = os.getenv(dest.credential_env, "")
-    if (not re.fullmatch(r"[A-Za-z0-9._~+/=-]{16,8192}", token) or
+    valid = re.fullmatch(r"T[A-Z0-9]{7,31}/B[A-Z0-9]{7,31}/[A-Za-z0-9]{16,128}", token) if dest.kind=="slack_webhook" else re.fullmatch(r"[A-Za-z0-9._~+/=-]{16,8192}", token)
+    if (not valid or
             tokens.count(token) != 1 or token in {os.getenv(p.key_env, "") for p in policy.principals}):
         raise IntegrationError(503, "Integration credentials unavailable or not isolated.")
     return token
@@ -111,6 +112,15 @@ def catalog():
 
 def submit(proposal: Proposal):
     a = access("integration_request")
+    if proposal.event_id.startswith("studio-"):
+        raise IntegrationError(422, "Reserved integration event.")
+    with db() as conn:
+        return submit_in(conn,a,proposal)
+
+def submit_in(conn,a,proposal: Proposal, *, expected_credential_hash=None):
+    """Trusted composition with a studio dry-run in one transaction."""
+    current=access("integration_request")
+    if current!=a:raise IntegrationError(403,"Integration authorization changed.")
     d = grant(a, proposal.destination)
     if d.kind != proposal.payload.kind:
         raise IntegrationError(422, "Integration operation mismatch.")
@@ -118,30 +128,31 @@ def submit(proposal: Proposal):
     if rev != a.revision:
         raise IntegrationError(409, "Integration policy changed.")
     token_hash = fingerprint(config_token(d, policy))
+    if expected_credential_hash is not None and token_hash!=expected_credential_hash:
+        raise IntegrationError(409, "Integration credentials changed; perform a new dry-run.")
     body = canonical(proposal.model_dump(mode="json"))
     preview = canonical(d.preview())
-    with db() as conn:
-        existing = conn.execute("SELECT * FROM integration_requests WHERE tenant=? AND principal=? AND event_id=?",
-                                (a.tenant.id, a.principal.id, proposal.event_id)).fetchone()
-        if existing:
-            if (existing["proposal"], existing["revision"], existing["credential_hash"]) != (body, rev, token_hash):
-                raise IntegrationError(409, "Integration event already used.")
-            return summary(existing)
-        if conn.execute("SELECT count(*) FROM integration_requests").fetchone()[0] >= MAX_REQUESTS:
-            raise IntegrationError(429, "Integration queue capacity reached.")
-        day = datetime.now(timezone.utc).date().isoformat()
-        if conn.execute("SELECT count(*) FROM integration_requests WHERE tenant=? AND created>=?",
-                        (a.tenant.id, day)).fetchone()[0] >= DAILY_LIMIT:
-            raise IntegrationError(429, "Integration daily limit reached.")
-        id_ = uuid4().hex
-        digest = fingerprint(canonical([id_, rev, body, preview, token_hash]))
-        now = jobs.now()
-        conn.execute("""INSERT INTO integration_requests
-            (id,tenant,principal,revision,event_id,alias,proposal,preview,credential_hash,review_digest,status,created,updated)
-            VALUES(?,?,?,?,?,?,?,?,?,?, 'pending_review',?,?)""",
-                     (id_, a.tenant.id, a.principal.id, rev, proposal.event_id, d.alias,
-                      body, preview, token_hash, digest, now, now))
-        return summary(conn.execute("SELECT * FROM integration_requests WHERE id=?", (id_,)).fetchone())
+    existing = conn.execute("SELECT * FROM integration_requests WHERE tenant=? AND principal=? AND event_id=?",
+                            (a.tenant.id, a.principal.id, proposal.event_id)).fetchone()
+    if existing:
+        if (existing["proposal"], existing["revision"], existing["credential_hash"]) != (body, rev, token_hash):
+            raise IntegrationError(409, "Integration event already used.")
+        return summary(existing)
+    if conn.execute("SELECT count(*) FROM integration_requests").fetchone()[0] >= MAX_REQUESTS:
+        raise IntegrationError(429, "Integration queue capacity reached.")
+    day = datetime.now(timezone.utc).date().isoformat()
+    if conn.execute("SELECT count(*) FROM integration_requests WHERE tenant=? AND created>=?",
+                    (a.tenant.id, day)).fetchone()[0] >= DAILY_LIMIT:
+        raise IntegrationError(429, "Integration daily limit reached.")
+    id_ = uuid4().hex
+    digest = fingerprint(canonical([id_, rev, body, preview, token_hash]))
+    now = jobs.now()
+    conn.execute("""INSERT INTO integration_requests
+        (id,tenant,principal,revision,event_id,alias,proposal,preview,credential_hash,review_digest,status,created,updated)
+        VALUES(?,?,?,?,?,?,?,?,?,?, 'pending_review',?,?)""",
+                 (id_, a.tenant.id, a.principal.id, rev, proposal.event_id, d.alias,
+                  body, preview, token_hash, digest, now, now))
+    return summary(conn.execute("SELECT * FROM integration_requests WHERE id=?", (id_,)).fetchone())
 
 
 def owned(conn, a, id_, review=False):

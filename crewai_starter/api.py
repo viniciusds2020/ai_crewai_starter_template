@@ -56,6 +56,8 @@ from .agent_studio import service as agent_studio
 from .agent_studio.contracts import AgentSpec, AgentRef, Create as AgentCreate, Update as AgentUpdate, Detail as AgentDetail, TestRun as AgentTestRun
 from .workflows.contracts import Draft as WorkflowDraft, Create as WorkflowCreate, Ref as WorkflowRef, Update as WorkflowUpdate, Run as WorkflowRun
 from .integrations import store as integrations
+from .integration_studio import service as integration_studio
+from .integration_studio.contracts import Create as MappingCreate, Ref as MappingRef, Update as MappingUpdate, DryRun as MappingDryRun, Submit as MappingSubmit
 from .integrations.contracts import Proposal, Ref as IntegrationRef, Decision as IntegrationDecision
 from .workforce.contracts import Catalog, MissionRequest, MissionRef, MissionDecision, MissionStatus, MissionList
 from .saas import service as saas
@@ -72,6 +74,7 @@ _ACTIONS = {
     "/v1/portal/session":"identity",
     "/v1/command-center/catalog":"identity", "/v1/command-center/dashboard":"saas_usage",
     "/v1/identity/members":"identity_admin", "/v1/identity/revoke":"identity_admin",
+    **{"/v1/integration-studio/"+suffix:"integration_request" for suffix in ("catalog","mappings","detail","update","dry-run","submit")},
     **{"/v1/integrations/"+suffix:"integration_request" for suffix in ("catalog","requests","requests/status")},
     **{"/v1/integrations/"+suffix:"integration_review" for suffix in ("review/pending","review/preview","review/decision")},
     **{"/v1/workforce/"+suffix:"automation" for suffix in ("catalog","missions","missions/status","missions/decision")},
@@ -593,6 +596,34 @@ def create_app(api_key: str | None = None) -> FastAPI:
         except ConfigurationError:
             raise HTTPException(503,detail="LLMOps profile unavailable.") from None
 
+    @app.get("/v1/integration-studio/catalog",tags=["integration-studio"],dependencies=[Depends(require_key)])
+    def studio_connector_catalog():
+        return integration_studio.catalog()
+
+    @app.get("/v1/integration-studio/mappings",tags=["integration-studio"],dependencies=[Depends(require_key)])
+    def studio_mappings():
+        return integration_studio.list_mappings()
+
+    @app.post("/v1/integration-studio/mappings",tags=["integration-studio"],dependencies=[Depends(require_key)],status_code=201)
+    def studio_mapping_create(request:MappingCreate):
+        return integration_studio.create(request)
+
+    @app.post("/v1/integration-studio/detail",tags=["integration-studio"],dependencies=[Depends(require_key)])
+    def studio_mapping_detail(request:MappingRef):
+        return integration_studio.detail(request)
+
+    @app.post("/v1/integration-studio/update",tags=["integration-studio"],dependencies=[Depends(require_key)])
+    def studio_mapping_update(request:MappingUpdate):
+        return integration_studio.update(request)
+
+    @app.post("/v1/integration-studio/dry-run",tags=["integration-studio"],dependencies=[Depends(require_key)])
+    def studio_mapping_dry_run(request:MappingDryRun):
+        return integration_studio.dry_run(request)
+
+    @app.post("/v1/integration-studio/submit",tags=["integration-studio"],dependencies=[Depends(require_key)],status_code=202)
+    def studio_submit(request:MappingSubmit):
+        return integration_studio.submit(request)
+
     @app.get("/v1/integrations/catalog", tags=["integrations"], dependencies=[Depends(require_key)])
     def integration_catalog():
         return integrations.catalog()
@@ -669,7 +700,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/portal/{asset_name}", include_in_schema=False)
     def client_portal_asset(asset_name: str):
         try:
-            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js","conversation-studio.js"}:
+            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js","conversation-studio.js","integration-studio.js"}:
                 raise HTTPException(404,detail="Asset unavailable.")
             return portal.asset(asset_name)
         except GovernanceError as exc:
