@@ -282,6 +282,13 @@ _SENSITIVE=(
     re.compile(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b"),
 )
 
+def screen_persisted_text(*values):
+    """Apply the existing secret/CPF heuristic to persisted design text, even without model access."""
+    access=assert_action("automation")
+    if access and any(pattern.search(value) for value in values for pattern in _SENSITIVE):
+        _record(access,access.action,"denied",access.revision)
+        raise GovernanceError(403,"Sensitive design text blocked.")
+
 def screen_model(*values):
     access=current()
     if access is None:

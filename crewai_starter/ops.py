@@ -97,6 +97,8 @@ def inspect_db(name, path, *, integrity=False, check_mode=True):
             raise ValueError("Knowledge studio schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_AGENT_STUDIO") == "on" and not {"studio_agents","studio_agent_versions","studio_agent_tests"} <= tables:
             raise ValueError("Agent studio schema missing.")
+        if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_CONVERSATION_STUDIO") == "on" and not {"conversations","conversation_turns","conversation_plans"} <= tables:
+            raise ValueError("Conversation studio schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_WORKFLOW_DESIGNER") == "on" and "designer_requests" not in tables:
             raise ValueError("Workflow designer schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_WORKFLOW_BUILDER") == "on" and not {"workflow_designs","workflow_versions","workflow_runs"} <= tables:
@@ -176,6 +178,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_AGENT_STUDIO","off")!="off":
         from .agent_studio.service import preflight as agent_preflight
         check("agent_studio_config", agent_preflight)
+    if os.getenv("STARTER_CONVERSATION_STUDIO","off")!="off":
+        from .conversation.service import preflight as conversation_preflight
+        check("conversation_config",conversation_preflight)
     if os.getenv("STARTER_WORKFLOW_DESIGNER","off")!="off":
         from .designer.service import preflight as designer_preflight
         check("designer_config",designer_preflight)
@@ -264,6 +269,9 @@ def initialize():
         from .designer import service as designer
         if designer.active():
             designer.init(conn)
+        from .conversation import service as conversation
+        if conversation.active():
+            conversation.init(conn)
         from .marketplace import service as marketplace
         if marketplace.active():
             marketplace.init(conn)

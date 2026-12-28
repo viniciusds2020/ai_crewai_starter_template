@@ -50,6 +50,8 @@ from .marketplace.contracts import Ref as MarketplaceRef, Install as Marketplace
 from .workflows import service as workflows
 from .designer import service as designer
 from .designer.contracts import Describe, PlanJob, Compile
+from .conversation import service as conversation
+from .conversation.contracts import Create as ConversationCreate, Ref as ConversationRef, Turn as ConversationTurn, RevisionRef as ConversationRevision, Compile as ConversationCompile
 from .agent_studio import service as agent_studio
 from .agent_studio.contracts import AgentSpec, AgentRef, Create as AgentCreate, Update as AgentUpdate, Detail as AgentDetail, TestRun as AgentTestRun
 from .workflows.contracts import Draft as WorkflowDraft, Create as WorkflowCreate, Ref as WorkflowRef, Update as WorkflowUpdate, Run as WorkflowRun
@@ -78,6 +80,8 @@ _ACTIONS = {
     "/v1/incidents":"saas_usage", "/v1/incidents/acknowledge":"incident_manage",
     "/v1/billing/periods":"saas_usage", "/v1/billing/statement":"saas_usage",
     **{"/v1/agent-studio"+suffix:"generate" for suffix in ("","/validate","/detail","/update","/publish","/test")},
+    **{"/v1/conversations"+suffix:"automation" for suffix in ("","/detail","/turn","/compile")},
+    "/v1/conversations/plan":"generate",
     "/v1/designer/preview":"automation", "/v1/designer/plan":"generate", "/v1/designer/compile":"automation",
     **{"/v1/workflows"+suffix:"automation" for suffix in ("","/validate","/detail","/update","/run")},
     **{"/v1/marketplace/"+suffix:"automation" for suffix in ("catalog","detail","install","installations")},
@@ -415,6 +419,30 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def ks_withdraw(request:KSWithdraw):
         return knowledge_studio.withdraw(request)
 
+    @app.get("/v1/conversations",tags=["conversation-studio"],dependencies=[Depends(require_key)])
+    def conversation_list():
+        return conversation.list_conversations()
+
+    @app.post("/v1/conversations",tags=["conversation-studio"],dependencies=[Depends(require_key)],status_code=201)
+    def conversation_create(request:ConversationCreate):
+        return conversation.create(request)
+
+    @app.post("/v1/conversations/detail",tags=["conversation-studio"],dependencies=[Depends(require_key)])
+    def conversation_detail(request:ConversationRef):
+        return conversation.detail(request)
+
+    @app.post("/v1/conversations/turn",tags=["conversation-studio"],dependencies=[Depends(require_key)])
+    def conversation_turn(request:ConversationTurn):
+        return conversation.turn(request)
+
+    @app.post("/v1/conversations/plan",tags=["conversation-studio"],dependencies=[Depends(require_key)],response_model=JobStatus,status_code=202)
+    def conversation_plan(request:ConversationRevision):
+        return conversation.plan(request)
+
+    @app.post("/v1/conversations/compile",tags=["conversation-studio"],dependencies=[Depends(require_key)])
+    def conversation_compile(request:ConversationCompile):
+        return conversation.compile_current(request)
+
     @app.post("/v1/designer/preview",tags=["designer"],dependencies=[Depends(require_key)])
     def designer_preview(request:Describe):
         return designer.preview(request)
@@ -641,7 +669,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/portal/{asset_name}", include_in_schema=False)
     def client_portal_asset(asset_name: str):
         try:
-            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js"}:
+            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js","conversation-studio.js"}:
                 raise HTTPException(404,detail="Asset unavailable.")
             return portal.asset(asset_name)
         except GovernanceError as exc:
