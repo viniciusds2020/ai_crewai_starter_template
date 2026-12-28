@@ -171,7 +171,7 @@ def retry(request):
             raise GovernanceError(409,"Only one explicit retry after a terminal unsuccessful attempt is permitted.")
         enqueue(conn,r,request.specialist,2,request.event_id)
         conn.execute("UPDATE supervisor_cases SET updated=? WHERE id=?",(jobs.now(),r["id"]))
-        return full(conn,r)
+        return full(conn,row_for(conn,r["id"],own))
 
 def assert_worker(row):
     own=scope("generate")
