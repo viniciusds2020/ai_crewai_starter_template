@@ -50,6 +50,8 @@ from .marketplace.contracts import Ref as MarketplaceRef, Install as Marketplace
 from .workflows import service as workflows
 from .sandbox import service as sandbox
 from .supervisor import service as supervisor
+from .enterprise_pilot import service as pilot
+from .enterprise_pilot.contracts import Create as PilotCreate, Ref as PilotRef, Decision as PilotDecision
 from .process_intelligence import service as intelligence
 from .process_intelligence.contracts import Report as IntelligenceReport, Window as IntelligenceWindow, Propose as ImprovementRequest, Ref as ImprovementRef, Decision as ImprovementDecision
 from .supervisor.contracts import Create as SupervisorCreate, Ref as SupervisorRef, Retry as SupervisorRetry, Review as SupervisorReview, SpecialistDraft
@@ -92,6 +94,8 @@ _ACTIONS = {
     **{"/v1/conversations"+suffix:"automation" for suffix in ("","/detail","/turn","/compile")},
     "/v1/conversations/plan":"generate",
     "/v1/designer/preview":"automation", "/v1/designer/plan":"generate", "/v1/designer/compile":"automation",
+    **{"/v1/enterprise-pilot/"+suffix:"automation" for suffix in ("candidates","create","detail")},
+    **{"/v1/enterprise-pilot/review/"+suffix:"sandbox_review" for suffix in ("candidates","detail","decision")},
     **{"/v1/process-intelligence/"+suffix:"automation" for suffix in ("report","propose","proposals","detail")},
     "/v1/process-intelligence/tenant":"saas_usage",
     **{"/v1/process-intelligence/review/"+suffix:"sandbox_review" for suffix in ("pending","detail","decision")},
@@ -499,6 +503,30 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def agents_test(request:AgentTestRun):
         return agent_studio.test_run(request)
 
+    @app.get("/v1/enterprise-pilot/candidates",tags=["enterprise-pilot"],dependencies=[Depends(require_key)])
+    def pilot_candidates():
+        return {"candidates":pilot.list_candidates()}
+
+    @app.post("/v1/enterprise-pilot/create",tags=["enterprise-pilot"],dependencies=[Depends(require_key)],status_code=201)
+    def pilot_create(request:PilotCreate):
+        return pilot.create(request)
+
+    @app.post("/v1/enterprise-pilot/detail",tags=["enterprise-pilot"],dependencies=[Depends(require_key)])
+    def pilot_detail(request:PilotRef):
+        return pilot.detail(request)
+
+    @app.get("/v1/enterprise-pilot/review/candidates",tags=["enterprise-pilot"],dependencies=[Depends(require_key)])
+    def pilot_review_candidates():
+        return {"candidates":pilot.list_candidates(review=True)}
+
+    @app.post("/v1/enterprise-pilot/review/detail",tags=["enterprise-pilot"],dependencies=[Depends(require_key)])
+    def pilot_review_detail(request:PilotRef):
+        return pilot.detail(request,review=True)
+
+    @app.post("/v1/enterprise-pilot/review/decision",tags=["enterprise-pilot"],dependencies=[Depends(require_key)])
+    def pilot_decision(request:PilotDecision):
+        return pilot.decide(request)
+
     @app.post("/v1/process-intelligence/report",tags=["process-intelligence"],dependencies=[Depends(require_key)])
     def intelligence_report(request:IntelligenceReport):
         return intelligence.workflow_report(request)
@@ -805,7 +833,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/portal/{asset_name}", include_in_schema=False)
     def client_portal_asset(asset_name: str):
         try:
-            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js","conversation-studio.js","integration-studio.js","sandbox.js","supervisor.js","process-intelligence.js"}:
+            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js","conversation-studio.js","integration-studio.js","sandbox.js","supervisor.js","process-intelligence.js","enterprise-pilot.js"}:
                 raise HTTPException(404,detail="Asset unavailable.")
             return portal.asset(asset_name)
         except GovernanceError as exc:

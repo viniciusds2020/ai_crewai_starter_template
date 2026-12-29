@@ -195,11 +195,14 @@ def run(request):
             return processes._status(conn,processes._get(conn,prior["process_id"],owner))
         from ..sandbox import service as sandbox
         sandbox.require_published(conn,owner,request.workflow_id,request.version,draft)
+        from ..enterprise_pilot import service as pilot
+        candidate=pilot.require_authorized(conn,owner,request.workflow_id,request.version)
         if conn.execute("SELECT count(*) FROM workflow_runs").fetchone()[0]>=MAX_RUNS:
             raise GovernanceError(429,"Workflow run history capacity reached.")
         result=processes.insert_prepared(conn,process,owner)
         conn.execute("INSERT INTO workflow_runs VALUES(?,?,?,?,?)",
                      (request.workflow_id,request.version,request.event_id,result.process_id,jobs.now()))
+        pilot.record_admission(conn,candidate,result.process_id)
         return result
 
 
