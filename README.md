@@ -1,9 +1,30 @@
-# Data-Flow Enterprise Agentic AI Platform — V5.6
+# Data-Flow Enterprise Agentic AI Platform — V6.0
 
 A modular, governed Python platform for native **CrewAI** agents, knowledge,
 deterministic workflows and digital workforce operations. Created by
 Data-Flow LTDA. Groq and private Ollama remain available in enforced mode;
 the existing OpenAI route remains limited to local mode.
+
+## V6.0 — Autonomous Enterprise Platform
+
+Opt-in bounded pilot admission for exact saved native workflow versions, pinned
+to published sandbox evidence and independent supervisor acknowledgment. Human
+operational attestations, independent authorization, expiry and execution caps;
+existing process queue and approvals remain authoritative. Read the
+[pilot onboarding and acceptance manual](docs/enterprise-pilot.md).
+Not a production or high-availability certification.
+
+## V5.9 — Process Intelligence
+
+[Observed process metrics and governed improvement proposals](docs/process-intelligence.md).
+
+## V5.8 — Multi-Agent Supervisor
+
+[Advisory specialist review and independent acknowledgment](docs/multi-agent-supervisor.md).
+
+## V5.7 — Automation Sandbox
+
+[Synthetic scenarios, coverage and reviewed publication](docs/automation-sandbox.md).
 
 ## V5.6 — Integration Studio
 

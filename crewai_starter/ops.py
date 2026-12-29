@@ -101,6 +101,8 @@ def inspect_db(name, path, *, integrity=False, check_mode=True):
             raise ValueError("Conversation studio schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_WORKFLOW_DESIGNER") == "on" and "designer_requests" not in tables:
             raise ValueError("Workflow designer schema missing.")
+        if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_ENTERPRISE_PILOT") == "on" and not {"enterprise_pilot_candidates","enterprise_pilot_admissions"} <= tables:
+            raise ValueError("Enterprise pilot schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_PROCESS_INTELLIGENCE") == "on" and "process_improvement_proposals" not in tables:
             raise ValueError("Process intelligence schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_MULTI_AGENT_SUPERVISOR") == "on" and not {"supervisor_cases","supervisor_attempts"} <= tables:
@@ -192,6 +194,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_WORKFLOW_DESIGNER","off")!="off":
         from .designer.service import preflight as designer_preflight
         check("designer_config",designer_preflight)
+    if os.getenv("STARTER_ENTERPRISE_PILOT","off")!="off":
+        from .enterprise_pilot.service import preflight as pilot_preflight
+        check("enterprise_pilot_config",pilot_preflight)
     if os.getenv("STARTER_PROCESS_INTELLIGENCE","off")!="off":
         from .process_intelligence.service import preflight as intelligence_preflight
         check("process_intelligence_config",intelligence_preflight)
@@ -292,6 +297,9 @@ def initialize():
         from .supervisor import service as supervisor
         if supervisor.active():
             supervisor.init(conn)
+        from .enterprise_pilot import service as pilot
+        if pilot.active():
+            pilot.init(conn)
         from .process_intelligence import service as intelligence
         if intelligence.active():
             intelligence.init(conn)

@@ -14,7 +14,7 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
 }
-ASSETS = {"index.html": "text/html", "portal.css": "text/css", "portal.js": "text/javascript", "workflow.js": "text/javascript", "marketplace.js": "text/javascript", "service-studio.js": "text/javascript", "agent-studio.js": "text/javascript", "knowledge-studio.js": "text/javascript", "workflow-designer.js": "text/javascript", "conversation-studio.js": "text/javascript", "integration-studio.js": "text/javascript", "sandbox.js": "text/javascript", "supervisor.js": "text/javascript", "process-intelligence.js": "text/javascript"}
+ASSETS = {"index.html": "text/html", "portal.css": "text/css", "portal.js": "text/javascript", "workflow.js": "text/javascript", "marketplace.js": "text/javascript", "service-studio.js": "text/javascript", "agent-studio.js": "text/javascript", "knowledge-studio.js": "text/javascript", "workflow-designer.js": "text/javascript", "conversation-studio.js": "text/javascript", "integration-studio.js": "text/javascript", "sandbox.js": "text/javascript", "supervisor.js": "text/javascript", "process-intelligence.js": "text/javascript", "enterprise-pilot.js": "text/javascript"}
 
 
 def available():
@@ -45,4 +45,5 @@ def session():
             "integration_studio": os.getenv("STARTER_INTEGRATION_STUDIO","off")=="on",
             "sandbox": os.getenv("STARTER_AUTOMATION_SANDBOX","off")=="on",
             "supervisor": os.getenv("STARTER_MULTI_AGENT_SUPERVISOR","off")=="on",
-            "process_intelligence": os.getenv("STARTER_PROCESS_INTELLIGENCE","off")=="on"}
+            "process_intelligence": os.getenv("STARTER_PROCESS_INTELLIGENCE","off")=="on",
+            "enterprise_pilot": os.getenv("STARTER_ENTERPRISE_PILOT","off")=="on"}
