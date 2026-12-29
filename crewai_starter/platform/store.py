@@ -12,6 +12,7 @@ from ..settings import Settings
 from ..saas import limits
 from ..billing import service as billing
 from .contracts import JobStatus,JobList,JobRequest,Draft,PlanningDraft,Decision,Usage,Review
+from ..supervisor.contracts import SpecialistDraft
 
 MAX_JOBS=1000
 MAX_PAYLOAD=128_000
@@ -95,7 +96,7 @@ def _get(conn,id,owner):
     return row
 
 
-def prepare_submission(request: JobRequest, *, allow_designer=False):
+def prepare_submission(request: JobRequest, *, allow_designer=False, allow_supervisor=False):
     """Validate authorization, data screening and model route before DB admission."""
     owner=_owner()
     if request.template=='workflow_design':
@@ -103,11 +104,15 @@ def prepare_submission(request: JobRequest, *, allow_designer=False):
             raise JobError(403,'Use the governed workflow designer endpoint.')
         from ..designer import service as designer
         designer.scope('generate')
+    if request.template=='supervisor_review':
+        if not allow_supervisor or request.agent:raise JobError(403,'Use the governed supervisor endpoint.')
+        from ..supervisor import service as supervisor
+        supervisor.scope('generate')
     screen_model(request.topic)
     return owner, Settings.from_env().admission_route
 
 
-def insert_prepared(conn, request: JobRequest, owner, route, *, allow_agent_draft=False, allow_designer=False):
+def insert_prepared(conn, request: JobRequest, owner, route, *, allow_agent_draft=False, allow_designer=False, allow_supervisor=False):
     """Internal atomic admission; caller must have prepared in generate context."""
     if _owner()!=owner:
         raise JobError(403,"Job authorization changed.")
@@ -116,6 +121,10 @@ def insert_prepared(conn, request: JobRequest, owner, route, *, allow_agent_draf
             raise JobError(403,'Use the governed workflow designer endpoint.')
         from ..designer import service as designer
         designer.scope('generate')
+    if request.template=='supervisor_review':
+        if not allow_supervisor or request.agent:raise JobError(403,'Use the governed supervisor endpoint.')
+        from ..supervisor import service as supervisor
+        supervisor.scope('generate')
     if request.agent:
         from ..agent_studio import service as studio
         studio.resolve(conn,request.agent,request.template,owner,allow_draft=allow_agent_draft)
@@ -157,7 +166,7 @@ def draft(id,*,approved=False):
         row=_get(conn,id,owner)
         if row["status"] not in ({"approved"} if approved else {"review","approved"}) or not row["draft"]:
             raise JobError(409,"Result is not available in this state.")
-        contract=PlanningDraft if row["template"]=="workflow_design" else Draft
+        contract=PlanningDraft if row["template"]=="workflow_design" else SpecialistDraft if row["template"]=="supervisor_review" else Draft
         return contract.model_validate_json(row["draft"])
 
 
@@ -221,7 +230,7 @@ def claim(daily_limit):
         return {**dict(row),"started":stamp,"billing_ineligible":metering and not billable}
 
 
-def finish(id,result:Draft|PlanningDraft|None,usage:Usage,error=None):
+def finish(id,result:Draft|PlanningDraft|SpecialistDraft|None,usage:Usage,error=None):
     payload=result.model_dump_json() if result else None
     if payload and len(payload.encode())>MAX_PAYLOAD:
         payload,error=None,"output_limit"

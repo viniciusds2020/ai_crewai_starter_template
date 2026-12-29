@@ -101,6 +101,8 @@ def inspect_db(name, path, *, integrity=False, check_mode=True):
             raise ValueError("Conversation studio schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_WORKFLOW_DESIGNER") == "on" and "designer_requests" not in tables:
             raise ValueError("Workflow designer schema missing.")
+        if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_MULTI_AGENT_SUPERVISOR") == "on" and not {"supervisor_cases","supervisor_attempts"} <= tables:
+            raise ValueError("Supervisor schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_AUTOMATION_SANDBOX") == "on" and not {"sandbox_reports","sandbox_publications"} <= tables:
             raise ValueError("Sandbox schema missing.")
         if check_mode and name == "jobs.sqlite3" and os.getenv("STARTER_WORKFLOW_BUILDER") == "on" and not {"workflow_designs","workflow_versions","workflow_runs"} <= tables:
@@ -188,6 +190,9 @@ def preflight(*, integrity=False):
     if os.getenv("STARTER_WORKFLOW_DESIGNER","off")!="off":
         from .designer.service import preflight as designer_preflight
         check("designer_config",designer_preflight)
+    if os.getenv("STARTER_MULTI_AGENT_SUPERVISOR","off")!="off":
+        from .supervisor.service import preflight as supervisor_preflight
+        check("supervisor_config",supervisor_preflight)
     if os.getenv("STARTER_AUTOMATION_SANDBOX","off")!="off":
         from .sandbox.service import preflight as sandbox_preflight
         check("sandbox_config", sandbox_preflight)
@@ -279,6 +284,9 @@ def initialize():
         from .sandbox import service as sandbox
         if sandbox.active():
             sandbox.init(conn)
+        from .supervisor import service as supervisor
+        if supervisor.active():
+            supervisor.init(conn)
         from .designer import service as designer
         if designer.active():
             designer.init(conn)

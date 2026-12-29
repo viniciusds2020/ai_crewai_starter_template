@@ -49,6 +49,8 @@ from .marketplace import service as marketplace
 from .marketplace.contracts import Ref as MarketplaceRef, Install as MarketplaceInstall
 from .workflows import service as workflows
 from .sandbox import service as sandbox
+from .supervisor import service as supervisor
+from .supervisor.contracts import Create as SupervisorCreate, Ref as SupervisorRef, Retry as SupervisorRetry, Review as SupervisorReview, SpecialistDraft
 from .sandbox.contracts import Run as SandboxRun, Ref as SandboxRef, Review as SandboxReview
 from .designer import service as designer
 from .designer.contracts import Describe, PlanJob, Compile
@@ -88,6 +90,8 @@ _ACTIONS = {
     **{"/v1/conversations"+suffix:"automation" for suffix in ("","/detail","/turn","/compile")},
     "/v1/conversations/plan":"generate",
     "/v1/designer/preview":"automation", "/v1/designer/plan":"generate", "/v1/designer/compile":"automation",
+    **{"/v1/supervisor/"+suffix:"generate" for suffix in ("cases","create","detail","retry","request-review")},
+    **{"/v1/supervisor/review/"+suffix:"sandbox_review" for suffix in ("pending","detail","decision")},
     **{"/v1/sandbox/"+suffix:"automation" for suffix in ("reports","run","detail","request-review")},
     **{"/v1/sandbox/review/"+suffix:"sandbox_review" for suffix in ("pending","detail","decision")},
     **{"/v1/workflows"+suffix:"automation" for suffix in ("","/validate","/detail","/update","/run")},
@@ -490,6 +494,38 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def agents_test(request:AgentTestRun):
         return agent_studio.test_run(request)
 
+    @app.get("/v1/supervisor/cases",tags=["supervisor"],dependencies=[Depends(require_key)])
+    def supervisor_cases():
+        return supervisor.list_cases()
+
+    @app.post("/v1/supervisor/create",tags=["supervisor"],dependencies=[Depends(require_key)],status_code=202)
+    def supervisor_create(request:SupervisorCreate):
+        return supervisor.create(request)
+
+    @app.post("/v1/supervisor/detail",tags=["supervisor"],dependencies=[Depends(require_key)])
+    def supervisor_detail(request:SupervisorRef):
+        return supervisor.detail(request)
+
+    @app.post("/v1/supervisor/retry",tags=["supervisor"],dependencies=[Depends(require_key)],status_code=202)
+    def supervisor_retry(request:SupervisorRetry):
+        return supervisor.retry(request)
+
+    @app.post("/v1/supervisor/request-review",tags=["supervisor"],dependencies=[Depends(require_key)])
+    def supervisor_request_review(request:SupervisorRef):
+        return supervisor.submit_review(request)
+
+    @app.get("/v1/supervisor/review/pending",tags=["supervisor"],dependencies=[Depends(require_key)])
+    def supervisor_pending():
+        return supervisor.list_cases(review=True)
+
+    @app.post("/v1/supervisor/review/detail",tags=["supervisor"],dependencies=[Depends(require_key)])
+    def supervisor_review_detail(request:SupervisorRef):
+        return supervisor.detail(request,review=True)
+
+    @app.post("/v1/supervisor/review/decision",tags=["supervisor"],dependencies=[Depends(require_key)])
+    def supervisor_decision(request:SupervisorReview):
+        return supervisor.decide(request)
+
     @app.get("/v1/sandbox/reports",tags=["sandbox"],dependencies=[Depends(require_key)])
     def sandbox_reports():
         return sandbox.list_reports()
@@ -732,7 +768,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/portal/{asset_name}", include_in_schema=False)
     def client_portal_asset(asset_name: str):
         try:
-            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js","conversation-studio.js","integration-studio.js","sandbox.js"}:
+            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js","conversation-studio.js","integration-studio.js","sandbox.js","supervisor.js"}:
                 raise HTTPException(404,detail="Asset unavailable.")
             return portal.asset(asset_name)
         except GovernanceError as exc:
@@ -772,7 +808,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def job_status(request:JobRef):
         return jobs.status(request.job_id)
 
-    @app.post("/v1/jobs/preview",response_model=Draft|PlanningDraft,dependencies=[Depends(require_key)],tags=["jobs"])
+    @app.post("/v1/jobs/preview",response_model=Draft|PlanningDraft|SpecialistDraft,dependencies=[Depends(require_key)],tags=["jobs"])
     def job_preview(request:JobRef):
         return jobs.draft(request.job_id)
 
@@ -784,7 +820,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def cancel_job(request:JobRef):
         return jobs.cancel(request.job_id)
 
-    @app.post("/v1/jobs/result",response_model=Draft|PlanningDraft,dependencies=[Depends(require_key)],tags=["jobs"])
+    @app.post("/v1/jobs/result",response_model=Draft|PlanningDraft|SpecialistDraft,dependencies=[Depends(require_key)],tags=["jobs"])
     def job_result(request:JobRef):
         return jobs.draft(request.job_id,approved=True)
 

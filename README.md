@@ -2147,3 +2147,8 @@ scheduler, delivery semantics and restore quarantine.
 ## V5.7 — Automation Sandbox
 
 Synthetic scenario testing for saved native workflows, shared deterministic rules, expected outputs, branch coverage, hypothetical agent costs and independent publication/revocation. Opt-in; no model or external execution in simulation. See [Automation Sandbox manual](docs/automation-sandbox.md) and [roadmap](docs/roadmap-v6.md).
+
+
+## V5.8 — Multi-Agent Supervisor
+
+Three independent, metered, tool-free CrewAI specialists review aggregate synthetic workflow evidence. Explicit bounded retries, structured advisory results and independent human review; no automatic publication or permission changes. See [Supervisor manual](docs/multi-agent-supervisor.md).

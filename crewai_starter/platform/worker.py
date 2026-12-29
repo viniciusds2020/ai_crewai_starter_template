@@ -10,6 +10,7 @@ from ..service import generate_article,ServiceError
 from ..observability import collect_usage
 from ..llmops import budget
 from .contracts import JobRequest,Draft,PlanningDraft,Usage
+from ..supervisor.contracts import SpecialistDraft
 from .supervisor import review
 from . import store
 from ..saas.limits import worker_model_scope, effective_token_limit
@@ -88,6 +89,14 @@ def execute(row,token_limit):
                         if enabled() and read_policy()[1]!=row["revision"]:
                             raise GovernanceError(403,"Job authorization changed.")
                         result=PlanningDraft(job_id=row["id"],proposal=proposal)
+                    elif request.template=="supervisor_review":
+                        from ..supervisor import service as supervisor
+                        from ..supervisor.crew import assess
+                        role,evidence=supervisor.assert_worker(row)
+                        minimum_reports=1
+                        attempted=True
+                        output=assess(role,evidence,settings)
+                        result=SpecialistDraft(job_id=row["id"],specialist=role,assessment=output)
                     else:
                         options={}
                         if request.agent:
