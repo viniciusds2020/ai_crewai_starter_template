@@ -50,6 +50,8 @@ from .marketplace.contracts import Ref as MarketplaceRef, Install as Marketplace
 from .workflows import service as workflows
 from .sandbox import service as sandbox
 from .supervisor import service as supervisor
+from .process_intelligence import service as intelligence
+from .process_intelligence.contracts import Report as IntelligenceReport, Window as IntelligenceWindow, Propose as ImprovementRequest, Ref as ImprovementRef, Decision as ImprovementDecision
 from .supervisor.contracts import Create as SupervisorCreate, Ref as SupervisorRef, Retry as SupervisorRetry, Review as SupervisorReview, SpecialistDraft
 from .sandbox.contracts import Run as SandboxRun, Ref as SandboxRef, Review as SandboxReview
 from .designer import service as designer
@@ -90,6 +92,9 @@ _ACTIONS = {
     **{"/v1/conversations"+suffix:"automation" for suffix in ("","/detail","/turn","/compile")},
     "/v1/conversations/plan":"generate",
     "/v1/designer/preview":"automation", "/v1/designer/plan":"generate", "/v1/designer/compile":"automation",
+    **{"/v1/process-intelligence/"+suffix:"automation" for suffix in ("report","propose","proposals","detail")},
+    "/v1/process-intelligence/tenant":"saas_usage",
+    **{"/v1/process-intelligence/review/"+suffix:"sandbox_review" for suffix in ("pending","detail","decision")},
     **{"/v1/supervisor/"+suffix:"generate" for suffix in ("cases","create","detail","retry","request-review")},
     **{"/v1/supervisor/review/"+suffix:"sandbox_review" for suffix in ("pending","detail","decision")},
     **{"/v1/sandbox/"+suffix:"automation" for suffix in ("reports","run","detail","request-review")},
@@ -494,6 +499,38 @@ def create_app(api_key: str | None = None) -> FastAPI:
     def agents_test(request:AgentTestRun):
         return agent_studio.test_run(request)
 
+    @app.post("/v1/process-intelligence/report",tags=["process-intelligence"],dependencies=[Depends(require_key)])
+    def intelligence_report(request:IntelligenceReport):
+        return intelligence.workflow_report(request)
+
+    @app.post("/v1/process-intelligence/tenant",tags=["process-intelligence"],dependencies=[Depends(require_key)])
+    def intelligence_tenant(request:IntelligenceWindow):
+        return intelligence.tenant_report(request)
+
+    @app.post("/v1/process-intelligence/propose",tags=["process-intelligence"],dependencies=[Depends(require_key)],status_code=201)
+    def intelligence_propose(request:ImprovementRequest):
+        return intelligence.propose(request)
+
+    @app.get("/v1/process-intelligence/proposals",tags=["process-intelligence"],dependencies=[Depends(require_key)])
+    def intelligence_proposals():
+        return intelligence.list_proposals()
+
+    @app.post("/v1/process-intelligence/detail",tags=["process-intelligence"],dependencies=[Depends(require_key)])
+    def intelligence_detail(request:ImprovementRef):
+        return intelligence.detail(request)
+
+    @app.get("/v1/process-intelligence/review/pending",tags=["process-intelligence"],dependencies=[Depends(require_key)])
+    def intelligence_pending():
+        return intelligence.list_proposals(review=True)
+
+    @app.post("/v1/process-intelligence/review/detail",tags=["process-intelligence"],dependencies=[Depends(require_key)])
+    def intelligence_review_detail(request:ImprovementRef):
+        return intelligence.detail(request,review=True)
+
+    @app.post("/v1/process-intelligence/review/decision",tags=["process-intelligence"],dependencies=[Depends(require_key)])
+    def intelligence_review_decision(request:ImprovementDecision):
+        return intelligence.decide(request)
+
     @app.get("/v1/supervisor/cases",tags=["supervisor"],dependencies=[Depends(require_key)])
     def supervisor_cases():
         return supervisor.list_cases()
@@ -768,7 +805,7 @@ def create_app(api_key: str | None = None) -> FastAPI:
     @app.get("/portal/{asset_name}", include_in_schema=False)
     def client_portal_asset(asset_name: str):
         try:
-            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js","conversation-studio.js","integration-studio.js","sandbox.js","supervisor.js"}:
+            if asset_name not in {"portal.css","portal.js","workflow.js","marketplace.js","service-studio.js","agent-studio.js","knowledge-studio.js","workflow-designer.js","conversation-studio.js","integration-studio.js","sandbox.js","supervisor.js","process-intelligence.js"}:
                 raise HTTPException(404,detail="Asset unavailable.")
             return portal.asset(asset_name)
         except GovernanceError as exc:

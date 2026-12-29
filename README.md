@@ -2152,3 +2152,8 @@ Synthetic scenario testing for saved native workflows, shared deterministic rule
 ## V5.8 — Multi-Agent Supervisor
 
 Three independent, metered, tool-free CrewAI specialists review aggregate synthetic workflow evidence. Explicit bounded retries, structured advisory results and independent human review; no automatic publication or permission changes. See [Supervisor manual](docs/multi-agent-supervisor.md).
+
+
+## V5.9 — Process Intelligence
+
+Retained workflow-version event mining, path and wait statistics, cost coverage, tenant aggregate and review-only improvement proposals. No model calls or automatic production changes. See [Process Intelligence manual](docs/process-intelligence.md).
